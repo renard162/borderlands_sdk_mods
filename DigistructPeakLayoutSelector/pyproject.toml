@@ -1,0 +1,21 @@
+[project]
+name = "DigistructPeakLayoutSelector"
+version = "1.0.0"
+authors = [{ name = "renard162" }]
+description = """\
+Selects the Digistruct Peak layout independently of the actual Overpower Level.
+All nine vanilla layouts are available regardless of character level or playthrough, without altering enemy level scaling.
+Layout changes made during an active Digistruct Peak mission take effect on the next save after the mission is completed or failed.
+Disable the mod and re-enter the game session to restore the original layout.
+"""
+
+[project.urls]
+Changelog = "https://github.com/renard162/borderlands_sdk_mods/blob/master/DigistructPeakLayoutSelector/Readme.md"
+
+[tool.sdkmod]
+name = "Digistruct Peak Layout Selector"
+license = {name = "MIT", url = "https://choosealicense.com/licenses/mit/" }
+download = "https://github.com/renard162/borderlands_sdk_mods/releases/download/Releases/DigistructPeakLayoutSelector.sdkmod"
+supported_games = ["BL2"]
+coop_support = "Unknown"
+version = "1.0.0"
