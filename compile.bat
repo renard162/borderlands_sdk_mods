@@ -1,7 +1,7 @@
 @echo off
 setlocal
 
-for /f "usebackq tokens=1,* delims==" %%A in ("compile.cfg") do (
+for /f "usebackq tokens=1,* delims==" %%A in ("compile_windows.cfg") do (
     if not "%%A"=="" set %%A=%%B
 )
 
