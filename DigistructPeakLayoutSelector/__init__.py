@@ -39,8 +39,7 @@ LAYOUT_VALUES = {
     choices=list(LAYOUT_VALUES),
     description=(
         "Selects the Digistruct Peak course independently of the actual OP level. "
-        "Changes made during an active mission take effect on the next save "
-        "after the mission is completed or failed."
+        "Changes made during an active mission take effect on the next save."
     ),
 ).set_on_change()
 def option_layout(_opt: DropdownOption, new_value: str) -> None:
