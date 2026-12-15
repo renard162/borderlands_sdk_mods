@@ -35,7 +35,7 @@ LAYOUT_VALUES = {
 # =====================================================
 @DropdownOption(
     identifier="Peak Layout",
-    value="OP 8-10 (Complete)",
+    value=list(LAYOUT_VALUES)[-1],
     choices=list(LAYOUT_VALUES),
     description=(
         "Selects the Digistruct Peak course independently of the actual OP level. "
