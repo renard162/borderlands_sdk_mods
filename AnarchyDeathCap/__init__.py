@@ -16,7 +16,7 @@ from mods_base import (
 from unrealsdk import find_object
 from unrealsdk.hooks import Type
 
-__version__ = "1.2.2b9"
+__version__ = "2.0.0"
 __author__ = "renard162"
 
 
@@ -826,8 +826,8 @@ def disable():
 
 
 mod = build_mod(
-    name="Anarchy Death Cap (Beta 9)",
-    version="1.2.2 beta 9",
+    name="Anarchy Death Cap",
+    version="2.0.0",
     on_enable=enable,
     on_disable=disable,
     hooks=[on_initialize, on_save_game, on_ffyl, on_death, on_quit, on_quit_done],
