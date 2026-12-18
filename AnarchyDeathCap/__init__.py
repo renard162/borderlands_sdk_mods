@@ -19,6 +19,10 @@ from unrealsdk.hooks import Type
 __version__ = "1.2.2b9"
 __author__ = "renard162"
 
+
+# =====================================================
+# Skill paths and recovery timing
+# =====================================================
 ROOT = "GD_Tulip_Mechromancer_Skills."
 ANARCHY_PATH = ROOT + "EmbraceChaos.Anarchy"
 RA_PATH = ROOT + "EmbraceChaos.RationalAnarchist"
@@ -35,6 +39,9 @@ STABLE_ZERO = 0.50
 CHECK_AFTER = 0.5
 
 
+# =====================================================
+# Recovery and session state
+# =====================================================
 @dataclass
 class Restore:
     phase: str = "idle"
@@ -58,12 +65,14 @@ load_checked = False
 quitting = False
 awaiting_tree = False
 pending_load = ""
-base_description = None
 watching_event = False
 watching_ticks = False
 writing = False
 
 
+# =====================================================
+# Mod options
+# =====================================================
 @BoolOption(
     identifier="Requires Rational Anarchist",
     value=True,
@@ -109,6 +118,9 @@ debug = BoolOption(
 cache = HiddenOption("persistent_anarchy_data", {})
 
 
+# =====================================================
+# Debug logging and stack verification
+# =====================================================
 def log(message, *, force=False):
     if force or debug.value:
         line = f"[ADC] {message}"
@@ -118,163 +130,6 @@ def log(message, *, force=False):
             logging.info(line)
         except (ImportError, AttributeError):
             print(line)
-
-
-def update_description(reset=False):
-    global base_description
-    try:
-        skill = find_object("SkillDefinition", RA_PATH)
-        if skill is None:
-            return
-        if base_description is None:
-            base_description = skill.SkillDescription
-        text = base_description
-        if not reset and requires_ra.value:
-            loss = int(loss_limit.value)
-            if loss:
-                text += (
-                    f" On respawn, you recover your pre-FFYL [skill]Anarchy[-skill]"
-                    f" stacks minus {loss}, with a minimum of 25 stacks."
-                )
-            else:
-                text += (
-                    " On respawn, you recover all your pre-FFYL [skill]Anarchy[-skill]"
-                    " stacks, with a minimum of 25 stacks."
-                )
-        if skill.SkillDescription != text:
-            skill.SkillDescription = text
-    except (AttributeError, ValueError, RuntimeError, LookupError):
-        # Gaige's package may be unloaded in the main menu.
-        return
-
-
-def skills(pc):
-    tree = getattr(pc, "PlayerSkillTree", None)
-    rows = getattr(tree, "Skills", None)
-    if not rows:
-        save = probe(pc, "GetCachedSaveGame")
-        rows = getattr(save, "SkillData", None)
-    anarchy = rational = False
-    for row in rows or ():
-        if not getattr(row, "Grade", 0):
-            continue
-        path = str(row.Definition)
-        if ANARCHY_SKILL.search(path):
-            anarchy = row.Grade > 0
-        elif RA_SKILL.search(path):
-            rational = row.Grade > 0
-    return anarchy, rational
-
-
-def value(pc, path=STACKS):
-    return int(find_object("DesignerAttributeDefinition", path).GetValue(pc)[0])
-
-
-def save_id(pc):
-    try:
-        return pc.GetWillowGlobals().GetWillowSaveGameManager().LastLoadedFilePath or ""
-    except (AttributeError, RuntimeError, ValueError):
-        return ""
-
-
-def store_stacks(key, count):
-    if not key:
-        return
-    data = dict(cache.value)
-    if count > 0:
-        data[key] = int(count)
-    else:
-        data.pop(key, None)
-    previous = cache.value
-    cache.value = data
-    try:
-        cache.save()
-    except Exception:
-        cache.value = previous
-        raise
-
-
-def stop_event_watch():
-    global watching_event
-    if watching_event:
-        watching_event = False
-        on_skill_event.disable()
-
-
-def stop_ticks(reason):
-    global watching_ticks
-    if watching_ticks:
-        RESPAWN_TICK.disable()
-        watching_ticks = False
-        log(f"PlayerTick OFF reason={reason} elapsed={monotonic() - job.since:.2f}s")
-
-
-def clear(reason):
-    global job
-    stop_ticks(reason)
-    stop_event_watch()
-    if job.phase != "idle":
-        log(f"{job.phase} end={reason} target={job.target}")
-    job = Restore()
-
-
-def expired():
-    if job.phase == "idle":
-        return False
-    if job.phase == "load" and job.next_check == 0:
-        # Loading screens can block every player tick for longer than SAVE_WINDOW.
-        return False
-    limit = {
-        "ffyl": 120.0,
-        "death": DEATH_WINDOW,
-        "respawn": RESPAWN_WINDOW,
-        "observe": SAVE_WINDOW,
-        "load": SAVE_WINDOW,
-    }[job.phase]
-    if monotonic() - job.since <= limit:
-        return False
-    clear(f"{job.phase} timeout after {monotonic() - job.since:.2f}s")
-    return True
-
-
-def bind_save(pc):
-    global session_file, load_checked
-    key = save_id(pc)
-    if key and key != session_file:
-        if session_file:
-            clear("save changed")
-            load_checked = False
-        session_file = key
-    return key
-
-
-def reset_session(reason):
-    global session_file, load_checked, quitting, awaiting_tree, pending_load
-    pending_load = ""
-    awaiting_tree = False
-    quitting = False
-    clear(reason)
-    session_file = ""
-    load_checked = False
-
-
-def local_pawn(pc, pawn):
-    if pc is None or pawn is None:
-        return False
-    owner = getattr(pawn, "Controller", None)
-    return pawn == pc.Pawn or (pc.Pawn is None and owner == pc)
-
-
-def probe(obj, *names):
-    """Return a supported zero-argument getter or property, without guessing its value."""
-    for name in names:
-        try:
-            item = getattr(obj, name, None)
-            if item is not None:
-                return item() if callable(item) else item
-        except (TypeError, RuntimeError, AttributeError, ValueError):
-            continue
-    return None
 
 
 def trace_skills(pc, label):
@@ -326,6 +181,211 @@ def inspect_later(pc, trigger):
         log(f"follow-up unavailable {exc!r}")
 
 
+# =====================================================
+# Rational Anarchist description
+# =====================================================
+description_enabled = False
+description_suffix = ""
+
+
+def rational_anarchist_bonus(loss: int) -> str:
+    if loss == 0:
+        return (
+            "Additionally, you no longer lose stacks of [skill]Anarchy[-skill] "
+            "when you die."
+        )
+    return (
+        f"You lose no more than {loss} [skill]Anarchy[-skill] stacks upon death. "
+        "You respawn with at least 25 stacks."
+    )
+
+
+def update_description():
+    global description_suffix
+    try:
+        skill = find_object("SkillDefinition", RA_PATH)
+        if skill is None or not skill.SkillDescription:
+            return
+
+        # Keep the game's current text, including changes made by other mods.
+        current = skill.SkillDescription
+        base = current.removesuffix(description_suffix)
+        suffix = ""
+        if description_enabled and requires_ra.value:
+            suffix = " " + rational_anarchist_bonus(int(loss_limit.value))
+
+        if current != base + suffix:
+            skill.SkillDescription = base + suffix
+        description_suffix = suffix
+    except (AttributeError, ValueError, RuntimeError, LookupError):
+        # Gaige's package may be unloaded in the main menu.
+        return
+
+
+# =====================================================
+# Local player, skills and Anarchy attributes
+# =====================================================
+def local_pawn(pc, pawn):
+    if pc is None or pawn is None:
+        return False
+    owner = getattr(pawn, "Controller", None)
+    return pawn == pc.Pawn or (pc.Pawn is None and owner == pc)
+
+
+def probe(obj, *names):
+    """Return a supported zero-argument getter or property, without guessing its value."""
+    for name in names:
+        try:
+            item = getattr(obj, name, None)
+            if item is not None:
+                return item() if callable(item) else item
+        except (TypeError, RuntimeError, AttributeError, ValueError):
+            continue
+    return None
+
+
+def skills(pc):
+    tree = getattr(pc, "PlayerSkillTree", None)
+    rows = getattr(tree, "Skills", None)
+    if not rows:
+        save = probe(pc, "GetCachedSaveGame")
+        rows = getattr(save, "SkillData", None)
+    anarchy = rational = False
+    for row in rows or ():
+        if not getattr(row, "Grade", 0):
+            continue
+        path = str(row.Definition)
+        if ANARCHY_SKILL.search(path):
+            anarchy = row.Grade > 0
+        elif RA_SKILL.search(path):
+            rational = row.Grade > 0
+    return anarchy, rational
+
+
+def value(pc, path=STACKS):
+    return int(find_object("DesignerAttributeDefinition", path).GetValue(pc)[0])
+
+
+# =====================================================
+# Save file and persistent stacks
+# =====================================================
+def save_id(pc):
+    try:
+        return pc.GetWillowGlobals().GetWillowSaveGameManager().LastLoadedFilePath or ""
+    except (AttributeError, RuntimeError, ValueError):
+        return ""
+
+
+def store_stacks(key, count):
+    if not key:
+        return
+    data = dict(cache.value)
+    if count > 0:
+        data[key] = int(count)
+    else:
+        data.pop(key, None)
+    previous = cache.value
+    cache.value = data
+    try:
+        cache.save()
+    except Exception:
+        cache.value = previous
+        raise
+
+
+# =====================================================
+# Session management
+# =====================================================
+def bind_save(pc):
+    global session_file, load_checked
+    key = save_id(pc)
+    if key and key != session_file:
+        if session_file:
+            clear("save changed")
+            load_checked = False
+        session_file = key
+    return key
+
+
+def reset_session(reason):
+    global session_file, load_checked, quitting, awaiting_tree, pending_load
+    pending_load = ""
+    awaiting_tree = False
+    quitting = False
+    clear(reason)
+    session_file = ""
+    load_checked = False
+
+
+# =====================================================
+# Temporary hooks and recovery cleanup
+# =====================================================
+def watch_skills():
+    global watching_event
+    if not watching_event:
+        on_skill_event.enable()
+        watching_event = True
+
+
+def stop_event_watch():
+    global watching_event
+    if watching_event:
+        watching_event = False
+        on_skill_event.disable()
+
+
+def stop_ticks(reason):
+    global watching_ticks
+    if watching_ticks:
+        RESPAWN_TICK.disable()
+        watching_ticks = False
+        log(f"PlayerTick OFF reason={reason} elapsed={monotonic() - job.since:.2f}s")
+
+
+def clear(reason):
+    global job
+    stop_ticks(reason)
+    stop_event_watch()
+    if job.phase != "idle":
+        log(f"{job.phase} end={reason} target={job.target}")
+    job = Restore()
+
+
+def expired():
+    if job.phase == "idle":
+        return False
+    if job.phase == "load" and job.next_check == 0:
+        # Loading screens can block every player tick for longer than SAVE_WINDOW.
+        return False
+    limit = {
+        "ffyl": 120.0,
+        "death": DEATH_WINDOW,
+        "respawn": RESPAWN_WINDOW,
+        "observe": SAVE_WINDOW,
+        "load": SAVE_WINDOW,
+    }[job.phase]
+    if monotonic() - job.since <= limit:
+        return False
+    clear(f"{job.phase} timeout after {monotonic() - job.since:.2f}s")
+    return True
+
+
+# =====================================================
+# Stack calculation and one-time restoration
+# =====================================================
+def restore_target(count, rational, loss=0):
+    """Only death incurs a penalty. Apply the skill minimum after any loss."""
+    return max(25 if rational else 0, count - loss)
+
+
+def wait_for(reason):
+    job.zero_since = None
+    job.candidate = None
+    if reason != job.last_reason:
+        job.last_reason = reason
+        log(f"wait={reason}")
+
+
 def apply_once(pc, key, cap, trigger):
     """Disarm before invoking game code, even on nested callbacks or write errors."""
     global job, writing, pending_load
@@ -360,11 +420,9 @@ def apply_once(pc, key, cap, trigger):
         writing = False
 
 
-def restore_target(count, rational, loss=0):
-    """Only death incurs a penalty. Apply the skill minimum after any loss."""
-    return max(25 if rational else 0, count - loss)
-
-
+# =====================================================
+# Restore saved stacks on character load
+# =====================================================
 def begin_load(pc, trigger):
     """Only a local load event with a matching saved count can start the hook."""
     global job, load_checked, watching_ticks, pending_load
@@ -460,14 +518,9 @@ def sample_load(pc, now):
         apply_once(pc, key, cap, "stable_load")
 
 
-def wait_for(reason):
-    job.zero_since = None
-    job.candidate = None
-    if reason != job.last_reason:
-        job.last_reason = reason
-        log(f"wait={reason}")
-
-
+# =====================================================
+# Wait for native stack loss after death
+# =====================================================
 def sample_respawn(pc, now):
     key = save_id(pc)
     if not key:
@@ -515,6 +568,9 @@ def sample_respawn(pc, now):
         apply_once(pc, key, cap, "stable_zero")
 
 
+# =====================================================
+# Temporary PlayerTick for load and respawn
+# =====================================================
 def on_respawn_tick(caller, params, ret, func):
     # This function has no decorator and is not in build_mod(hooks=...).
     # Armed only by a pending session restore or local resurrection.
@@ -559,13 +615,9 @@ RESPAWN_TICK = HookType(
 )
 
 
-def watch_skills():
-    global watching_event
-    if not watching_event:
-        on_skill_event.enable()
-        watching_event = True
-
-
+# =====================================================
+# Hooks for skill tree initialization and saving
+# =====================================================
 @hook("WillowGame.PlayerSkillTree:Initialize", Type.POST_UNCONDITIONAL)
 def on_initialize(tree, params, ret, func):
     global load_checked, awaiting_tree
@@ -574,6 +626,7 @@ def on_initialize(tree, params, ret, func):
     pc = get_pc()
     if pc is None or tree != getattr(pc, "PlayerSkillTree", None):
         return
+    update_description()
     bind_save(pc)
     if awaiting_tree:
         # A late save from the outgoing character may have run after quit.
@@ -583,8 +636,6 @@ def on_initialize(tree, params, ret, func):
     if job.phase == "load":
         wait_for("skill tree initialized")
     else:
-        if not load_checked:
-            update_description()
         begin_load(pc, "skill_tree")
 
 
@@ -607,6 +658,9 @@ def on_save_game(pc, params, ret, func):
     begin_load(pc, "save_post")
 
 
+# =====================================================
+# Hooks for Fight For Your Life, death and resurrection
+# =====================================================
 @hook("WillowGame.WillowPlayerPawn:SetupPlayerInjuredState", Type.PRE)
 def on_ffyl(pawn, params, ret, func):
     global load_checked, job, awaiting_tree, pending_load
@@ -699,6 +753,9 @@ def on_skill_event(manager, params, ret, func):
         log(f"PlayerTick registration failed {exc!r}", force=True)
 
 
+# =====================================================
+# Hooks for saving stacks on exit
+# =====================================================
 @hook("WillowGame.WillowPlayerController:ReturnToTitleScreen", Type.PRE)
 def on_quit(pc, params, ret, func):
     global quitting
@@ -747,7 +804,12 @@ def on_quit_done(pc, params, ret, func):
         awaiting_tree = True
 
 
+# =====================================================
+# Mod lifecycle and registration
+# =====================================================
 def enable():
+    global description_enabled
+    description_enabled = True
     reset_session("enabled")
     update_description()
     log(
@@ -757,8 +819,10 @@ def enable():
 
 
 def disable():
+    global description_enabled
+    description_enabled = False
     reset_session("disabled")
-    update_description(reset=True)
+    update_description()
 
 
 mod = build_mod(
