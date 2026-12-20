@@ -13,6 +13,9 @@ of E-techs plus guaranteed Legendary and Pearlescent weapons, the Badassasaurus 
 repeats the Torgue vault lootsplosion on every kill, and the vending machine Loot of \
 the Day becomes worth checking again. Every change can be toggled individually in the \
 mod options.
+No dedicated drop had its rate changed, so every boss keeps its vanilla dedicated loot \
+untouched. The loot explosions are built on the world drop pools: Rare weapons, E-techs \
+and the world Legendary and Pearlescent weapons.
 """
 
 [tool.sdkmod]
