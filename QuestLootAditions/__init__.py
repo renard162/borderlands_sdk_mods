@@ -1,7 +1,7 @@
 import time
 
 from mods_base import BoolOption, build_mod, get_pc, hook
-from unrealsdk import find_all, logging
+from unrealsdk import find_all, find_object, logging
 from unrealsdk.hooks import Type
 from unrealsdk.unreal import BoundFunction, UObject, WrappedStruct
 
@@ -31,6 +31,20 @@ LONG_WAY_TO_THE_TOP_LOOTSPLOSION_LEVEL = "Iris_DL1_TAS_Dynamic"
 
 
 # =====================================================
+# Loot of the Day constants and global variables
+# =====================================================
+# Rarity weights from UCP Plus "Better IOTD"
+LOOT_OF_THE_DAY_WEIGHTS = {
+    "GD_ItemPools_Shop.Misc.Att_IOTD_Weighting_03_Uncommon": 0.0,
+    "GD_ItemPools_Shop.Misc.Att_IOTD_Weighting_04_Rare": 0.62,
+    "GD_ItemPools_Shop.Misc.Att_IOTD_Weighting_05_VeryRare": 0.35,
+    "GD_ItemPools_Shop.Misc.Att_IOTD_Weighting_06_Legendary": 0.03,
+}
+
+_loot_of_the_day_original_weights: dict[str, float] = {}
+
+
+# =====================================================
 # Options
 # =====================================================
 option_badassasaurus_lootsplosion = BoolOption(
@@ -41,6 +55,19 @@ option_badassasaurus_lootsplosion = BoolOption(
         "mission every time the Badassasaurus Rex dies, after the mission is completed."
     ),
 )
+
+
+@BoolOption(
+    identifier="Better Loot of the Day",
+    value=True,
+    description=(
+        "Makes the vending machine Loot of the Day always Rare or better, "
+        "with a higher chance of Very Rare and Legendary items."
+    ),
+).set_on_change()
+def option_better_loot_of_the_day(_opt: BoolOption, new_value: bool) -> None:
+    set_better_loot_of_the_day(new_value)
+
 
 option_debug = BoolOption(
     identifier="Debug Logging",
@@ -109,6 +136,35 @@ def get_mission_status(pc: UObject, mission_path: str) -> int | None:
         if definition is not None and definition._path_name() == mission_path:
             return int(mission.Status)
     return None
+
+
+# =====================================================
+# Loot of the Day functions
+# =====================================================
+def set_better_loot_of_the_day(enabled: bool) -> None:
+    attributes = {}
+    for attribute_path in LOOT_OF_THE_DAY_WEIGHTS:
+        try:
+            attributes[attribute_path] = find_object(
+                "AttributeDefinition", attribute_path
+            )
+        except ValueError:
+            # The shop item pools are only loaded with a map, not at game startup.
+            debug_log("Loot of the Day weights not loaded yet, waiting for a map load.")
+            return
+
+    for attribute_path, attribute in attributes.items():
+        resolver = attribute.ValueResolverChain[0]
+        _loot_of_the_day_original_weights.setdefault(
+            attribute_path, float(resolver.ConstantValue)
+        )
+        resolver.ConstantValue = (
+            LOOT_OF_THE_DAY_WEIGHTS[attribute_path]
+            if enabled
+            else _loot_of_the_day_original_weights[attribute_path]
+        )
+
+    debug_log(f"Better Loot of the Day: {enabled}.")
 
 
 # =====================================================
@@ -196,6 +252,17 @@ def on_pawn_died(
         report_error(f"Badassasaurus death handling failed: {exc}")
 
 
+@hook("WillowGame.WillowGameInfo:InitGame", Type.POST)
+def on_map_loaded(
+    _caller: UObject,
+    _params: WrappedStruct,
+    _ret: object,
+    _func: BoundFunction,
+) -> None:
+    # Runs after the map packages are loaded and before vending machines are spawned.
+    set_better_loot_of_the_day(option_better_loot_of_the_day.value)
+
+
 # =====================================================
 # Mod lifecycle functions
 # =====================================================
@@ -204,11 +271,13 @@ def on_enable() -> None:
 
     _recent_pawn_deaths.clear()
     _last_error = None
+    set_better_loot_of_the_day(option_better_loot_of_the_day.value)
 
 
 def on_disable() -> None:
     global _last_error
 
+    set_better_loot_of_the_day(False)
     _recent_pawn_deaths.clear()
     _last_error = None
 
@@ -219,6 +288,10 @@ def on_disable() -> None:
 mod = build_mod(
     on_enable=on_enable,
     on_disable=on_disable,
-    options=[option_badassasaurus_lootsplosion, option_debug],
-    hooks=[on_pawn_died],
+    options=[
+        option_badassasaurus_lootsplosion,
+        option_better_loot_of_the_day,
+        option_debug,
+    ],
+    hooks=[on_pawn_died, on_map_loaded],
 )
