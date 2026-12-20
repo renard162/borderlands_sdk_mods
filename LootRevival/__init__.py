@@ -61,6 +61,7 @@ BADASSASAURUS_ARCHETYPE_PATH = "GD_Truckasaurus.Character.Pawn_Truckasaurus"
 LONG_WAY_TO_THE_TOP_MISSION_PATH = "GD_IrisEpisode06.M_IrisEp6_LongWayToTheTop"
 LONG_WAY_TO_THE_TOP_LOOTSPLOSION_EVENT_NAME = "Lootsplosion"
 LONG_WAY_TO_THE_TOP_LOOTSPLOSION_LEVEL = "Iris_DL1_TAS_Dynamic"
+BADASSASAURUS_LEGENDARY_WAVES = 1
 
 
 # =====================================================
@@ -148,7 +149,8 @@ option_badassasaurus_loot_explosion = BoolOption(
     value=True,
     description=(
         "Triggers the lootsplosion from the end of Mr. Torgue's Long Way to the Top "
-        "mission every time the Badassasaurus Rex dies, after the mission is completed."
+        "mission every time the Badassasaurus Rex dies, after the mission is "
+        "completed, with a guaranteed Legendary or Pearlescent weapon."
     ),
 )
 
@@ -469,6 +471,9 @@ def handle_badassasaurus_death(pawn: UObject, pc: UObject) -> None:
         return
 
     trigger_long_way_to_the_top_lootsplosion(pc)
+    spawn_loot_waves(
+        pawn, LOOT_EXPLOSION_LEGENDARY_POOL_PATHS, BADASSASAURUS_LEGENDARY_WAVES
+    )
 
 
 # =====================================================
