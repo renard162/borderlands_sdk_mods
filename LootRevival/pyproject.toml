@@ -1,10 +1,18 @@
 [project]
-name = "QuestLootAditions"
+name = "LootRevival"
 version = "1.0.0"
 authors = [{ name = "renard162" }]
 description = """\
-Keeps loot-related quest events active or repeatable to make rarely farmed bosses worth farming.
-Each change can be enabled individually in the mod options.
+Revives the farms that Borderlands 2 left behind. Some bosses are so poorly rewarded \
+that nobody farms them: Hyperius is only known as a Norfleet farm, Vermivorous drops \
+the Norfleet too but is so hard to spawn that almost no one bothers, Dexiduous is a \
+long fight that gives nothing really useful in return, and the Badassasaurus Rex is \
+only a Slow Hand source, so limited that many players skip it altogether.
+Loot Revival turns these fights into rewarding farms: each boss drops a loot explosion \
+of E-techs plus guaranteed Legendary and Pearlescent weapons, the Badassasaurus \
+repeats the Torgue vault lootsplosion on every kill, and the vending machine Loot of \
+the Day becomes worth checking again. Every change can be toggled individually in the \
+mod options.
 """
 
 [tool.sdkmod]

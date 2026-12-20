@@ -5,7 +5,6 @@ from dataclasses import dataclass
 from mods_base import (
     BoolOption,
     NestedOption,
-    SliderOption,
     build_mod,
     get_pc,
     hook,
@@ -77,13 +76,13 @@ MASTER_GEE_BALANCE_PATH = (
 MASTER_GEE_ARCHETYPE_PATH = "GD_Orchid_RaidShaman.Character.Pawn_Orchid_RaidShaman"
 MASTER_GEE_LEGENDARY_WAVES = 2
 
-VERMIVOROUS_BALANCE_PATH = "GD_Population_BugMorph.Balance.PawnBalance_BugMorphRaid"
-VERMIVOROUS_ARCHETYPE_PATH = "GD_BugMorphRaid.Character.Pawn_BugMoprhRaid"
-VERMIVOROUS_LEGENDARY_WAVES = 5
-
 DEXIDUOUS_BALANCE_PATH = "GD_Sage_Pop_Drifter.Balance.PawnBalance_DrifterRaid"
 DEXIDUOUS_ARCHETYPE_PATH = "GD_DrifterRaid.Character.Pawn_DrifterRaid"
 DEXIDUOUS_LEGENDARY_WAVES = 5
+
+VERMIVOROUS_BALANCE_PATH = "GD_Population_BugMorph.Balance.PawnBalance_BugMorphRaid"
+VERMIVOROUS_ARCHETYPE_PATH = "GD_BugMorphRaid.Character.Pawn_BugMoprhRaid"
+VERMIVOROUS_LEGENDARY_WAVES = 10
 
 
 @dataclass(frozen=True)
@@ -157,8 +156,8 @@ option_hyperius_loot_explosion = BoolOption(
     identifier="Hyperius the Invincible",
     value=True,
     description=(
-        f"Hyperius drops a loot explosion with {HYPERIUS_LEGENDARY_WAVES} "
-        "Legendary waves when killed."
+        "Hyperius drops a loot explosion with guaranteed Legendary or "
+        "Pearlescent weapons when killed."
     ),
 )
 
@@ -166,17 +165,8 @@ option_master_gee_loot_explosion = BoolOption(
     identifier="Master Gee the Invincible",
     value=True,
     description=(
-        f"Master Gee drops a loot explosion with {MASTER_GEE_LEGENDARY_WAVES} "
-        "Legendary waves when killed."
-    ),
-)
-
-option_vermivorous_loot_explosion = BoolOption(
-    identifier="Vermivorous the Invincible",
-    value=True,
-    description=(
-        f"Vermivorous drops a loot explosion with {VERMIVOROUS_LEGENDARY_WAVES} "
-        "Legendary waves when killed."
+        "Master Gee drops a loot explosion with guaranteed Legendary or "
+        "Pearlescent weapons when killed."
     ),
 )
 
@@ -184,8 +174,17 @@ option_dexiduous_loot_explosion = BoolOption(
     identifier="Dexiduous the Invincible",
     value=True,
     description=(
-        f"Dexiduous drops a loot explosion with {DEXIDUOUS_LEGENDARY_WAVES} "
-        "Legendary waves when killed."
+        "Dexiduous drops a great loot explosion with guaranteed Legendary or "
+        "Pearlescent weapons when killed."
+    ),
+)
+
+option_vermivorous_loot_explosion = BoolOption(
+    identifier="Vermivorous the Invincible",
+    value=True,
+    description=(
+        "Vermivorous drops a huge loot explosion with guaranteed Legendary or "
+        "Pearlescent weapons when killed."
     ),
 )
 
@@ -195,8 +194,8 @@ option_boss_loot_explosions = NestedOption(
         option_badassasaurus_loot_explosion,
         option_hyperius_loot_explosion,
         option_master_gee_loot_explosion,
-        option_vermivorous_loot_explosion,
         option_dexiduous_loot_explosion,
+        option_vermivorous_loot_explosion,
     ],
     description=(
         "Bosses that drop a loot explosion of Rare weapons and E-techs, "
@@ -208,17 +207,6 @@ option_debug = BoolOption(
     identifier="Debug Logging",
     value=False,
     description="Logs boss deaths, mission checks and triggered events to the SDK log.",
-)
-
-option_debug_legendary_waves = SliderOption(
-    identifier="Debug Legendary Waves",
-    value=1,
-    min_value=1,
-    max_value=50,
-    description=(
-        "With Debug Logging on, adds this many Legendary waves "
-        "to the Badassasaurus lootsplosion."
-    ),
 )
 
 RAID_BOSS_LOOT_EXPLOSIONS = (
@@ -235,16 +223,16 @@ RAID_BOSS_LOOT_EXPLOSIONS = (
         MASTER_GEE_LEGENDARY_WAVES,
     ),
     RaidBossLootExplosion(
-        option_vermivorous_loot_explosion,
-        VERMIVOROUS_BALANCE_PATH,
-        VERMIVOROUS_ARCHETYPE_PATH,
-        VERMIVOROUS_LEGENDARY_WAVES,
-    ),
-    RaidBossLootExplosion(
         option_dexiduous_loot_explosion,
         DEXIDUOUS_BALANCE_PATH,
         DEXIDUOUS_ARCHETYPE_PATH,
         DEXIDUOUS_LEGENDARY_WAVES,
+    ),
+    RaidBossLootExplosion(
+        option_vermivorous_loot_explosion,
+        VERMIVOROUS_BALANCE_PATH,
+        VERMIVOROUS_ARCHETYPE_PATH,
+        VERMIVOROUS_LEGENDARY_WAVES,
     ),
 )
 
@@ -482,11 +470,6 @@ def handle_badassasaurus_death(pawn: UObject, pc: UObject) -> None:
 
     trigger_long_way_to_the_top_lootsplosion(pc)
 
-    if option_debug.value:
-        legendary_waves = int(option_debug_legendary_waves.value)
-        spawn_loot_waves(pawn, LOOT_EXPLOSION_LEGENDARY_POOL_PATHS, legendary_waves)
-        debug_log(f"Debug Legendary waves: {legendary_waves}.")
-
 
 # =====================================================
 # Raid boss functions
@@ -573,7 +556,6 @@ mod = build_mod(
         option_better_loot_of_the_day,
         option_boss_loot_explosions,
         option_debug,
-        option_debug_legendary_waves,
     ],
     hooks=[on_pawn_died, on_map_loaded],
 )
