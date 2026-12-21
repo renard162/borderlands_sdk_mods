@@ -156,6 +156,16 @@ def update_player_count(selection: float, reason: str) -> None:
                     )
                 _overridden_game_path = None
         else:
+            # Before the engine counts the player it would increment on top of
+            # the simulated value, exceeding 4 players and making the player
+            # invulnerable.
+            if current_count < actual_count:
+                debug_log(
+                    f"Waiting for the engine to count players "
+                    f"(NumPlayers: {current_count}, actual: {actual_count})."
+                )
+                return
+
             # Never simulate fewer players than are actually connected.
             target_count = max(actual_count, requested_count)
 
