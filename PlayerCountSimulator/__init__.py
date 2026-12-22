@@ -8,6 +8,7 @@ from unrealsdk.unreal import BoundFunction, UObject, WrappedStruct
 # =====================================================
 MOD_NAME = "Player Count Simulator"
 AUTOMATIC = 1
+MAX_PLAYER_COUNT = 4
 SESSION_HOOK_IDENTIFIER = "PlayerCountSimulator.Session"
 GAME_INFO_CLASSES = (
     "WillowGame.WillowCoopGameInfo",
@@ -16,7 +17,7 @@ GAME_INFO_CLASSES = (
     "Engine.GameInfo",
 )
 
-_session_hooks: list[str] = []
+_session_hooks: list[tuple[str, Type]] = []
 _overridden_game_path: str | None = None
 _last_session_status: str | None = None
 _last_error: str | None = None
@@ -123,11 +124,18 @@ def get_session() -> tuple[UObject, int] | None:
 # =====================================================
 # Player count management functions
 # =====================================================
+def set_player_count(game: UObject, count: int) -> None:
+    """Write both counters; balance attributes read EffectiveNumPlayers."""
+    count = min(count, MAX_PLAYER_COUNT)
+    game.NumPlayers = count
+    game.EffectiveNumPlayers = count
+
+
 def update_player_count(selection: float, reason: str) -> None:
     """Apply the selected minimum player count to the current game instance."""
     global _overridden_game_path, _last_error
 
-    requested_count = max(1, min(4, int(selection)))
+    requested_count = max(1, min(MAX_PLAYER_COUNT, int(selection)))
 
     debug_log(f"Event: {reason}; requested count: {requested_count}.")
 
@@ -142,6 +150,7 @@ def update_player_count(selection: float, reason: str) -> None:
         game, actual_count = session
         game_path = game._path_name()
         current_count = int(game.NumPlayers)
+        current_effective = int(game.EffectiveNumPlayers)
 
         if _overridden_game_path is not None and _overridden_game_path != game_path:
             _overridden_game_path = None
@@ -149,10 +158,12 @@ def update_player_count(selection: float, reason: str) -> None:
         if requested_count == AUTOMATIC:
             # Only restore a game instance on which the mod has simulated players.
             if _overridden_game_path is not None:
-                if current_count != actual_count:
-                    game.NumPlayers = actual_count
+                if (current_count, current_effective) != (actual_count, actual_count):
+                    set_player_count(game, actual_count)
                     debug_log(
-                        f"Restored NumPlayers: {current_count} -> {actual_count} ({reason})."
+                        f"Restored NumPlayers: {current_count} -> {actual_count}, "
+                        f"EffectiveNumPlayers: {current_effective} -> {actual_count} "
+                        f"({reason})."
                     )
                 _overridden_game_path = None
         else:
@@ -169,10 +180,11 @@ def update_player_count(selection: float, reason: str) -> None:
             # Never simulate fewer players than are actually connected.
             target_count = max(actual_count, requested_count)
 
-            if current_count != target_count:
-                game.NumPlayers = target_count
+            if (current_count, current_effective) != (target_count, target_count):
+                set_player_count(game, target_count)
                 debug_log(
-                    f"NumPlayers: {current_count} -> {target_count} "
+                    f"NumPlayers: {current_count} -> {target_count}, "
+                    f"EffectiveNumPlayers: {current_effective} -> {target_count} "
                     f"(actual: {actual_count}, reason: {reason})."
                 )
 
@@ -248,6 +260,28 @@ def on_player_left(
     update_player_count(option_player_count.value, "player left")
 
 
+def on_before_player_counted(
+    caller: UObject,
+    _params: WrappedStruct,
+    _ret: object,
+    _func: BoundFunction,
+) -> None:
+    # PreLogin and Login reject players when NumPlayers is at capacity.
+    # PostLogin and seamless travel increment NumPlayers and copy it to
+    # EffectiveNumPlayers; above 4 players enemy damage scaling drops to 0 and
+    # the player becomes invulnerable.
+    try:
+        current_count = int(caller.NumPlayers)
+        if current_count >= MAX_PLAYER_COUNT:
+            caller.NumPlayers = MAX_PLAYER_COUNT - 1
+            debug_log(
+                f"NumPlayers capped before a player login or count: "
+                f"{current_count} -> {MAX_PLAYER_COUNT - 1}."
+            )
+    except Exception as exc:  # noqa: BLE001
+        report_error(f"Player count cap failed: {exc}")
+
+
 # =====================================================
 # Session hook registration functions
 # =====================================================
@@ -268,25 +302,31 @@ def resolve_game_info_hook(event: str) -> str:
 
 def register_session_hooks() -> None:
     """Register login/logout once when the mod is enabled."""
-    for event, callback in (
-        ("PostLogin", on_player_joined),
-        ("Logout", on_player_left),
+    for event, hook_type, callback in (
+        ("PreLogin", Type.PRE, on_before_player_counted),
+        ("PreLogin", Type.POST, on_player_joined),
+        ("Login", Type.PRE, on_before_player_counted),
+        ("Login", Type.POST, on_player_joined),
+        ("PostLogin", Type.PRE, on_before_player_counted),
+        ("HandleSeamlessTravelPlayer", Type.PRE, on_before_player_counted),
+        ("PostLogin", Type.POST, on_player_joined),
+        ("Logout", Type.POST, on_player_left),
     ):
         try:
             path = resolve_game_info_hook(event)
-            if add_hook(path, Type.POST, SESSION_HOOK_IDENTIFIER, callback) is False:
+            if add_hook(path, hook_type, SESSION_HOOK_IDENTIFIER, callback) is False:
                 logging.warning(f"[{MOD_NAME}] Could not register {path}.")
                 continue
-            _session_hooks.append(path)
-            debug_log(f"Registered session hook: {path}.")
+            _session_hooks.append((path, hook_type))
+            debug_log(f"Registered session hook: {path} ({hook_type.name}).")
         except Exception as exc:  # noqa: BLE001
             logging.warning(f"[{MOD_NAME}] Could not register {event}: {exc}")
 
 
 def unregister_session_hooks() -> None:
     """Remove all manually registered session hooks when disabling the mod."""
-    for path in _session_hooks:
-        remove_hook(path, Type.POST, SESSION_HOOK_IDENTIFIER)
+    for path, hook_type in _session_hooks:
+        remove_hook(path, hook_type, SESSION_HOOK_IDENTIFIER)
     _session_hooks.clear()
 
 
