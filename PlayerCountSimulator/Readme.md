@@ -10,6 +10,8 @@ The simulation runs on the host and never intentionally sets the count below the
 
 # Changelog
 
+- 1.0.2:
+    - Fixed enemy scaling not matching the simulated player count
 - 1.0.1:
     - Fixed the player becoming invulnerable after Save and Quit with 4 simulated players
 - 1.0.0:
