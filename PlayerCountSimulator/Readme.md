@@ -12,6 +12,7 @@ The simulation runs on the host and never intentionally sets the count below the
 
 - 1.0.2:
     - Fixed enemy scaling not matching the simulated player count
+    - Ammo pickups are collected at full ammo with two or more simulated players, as in native co-op
 - 1.0.1:
     - Fixed the player becoming invulnerable after Save and Quit with 4 simulated players
 - 1.0.0:
