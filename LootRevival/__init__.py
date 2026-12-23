@@ -1,6 +1,6 @@
 import time
 from copy import copy
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from mods_base import (
     BoolOption,
@@ -49,49 +49,184 @@ LOOT_EXPLOSION_ETECH_WAVES = 20
 LOOT_EXPLOSION_SCATTER_RADIUS = 64.0
 LOOT_EXPLOSION_SPAWN_VELOCITY = (600.0, 0.0, 300.0)
 
+# Loot explosion size by minimum number of Legendary waves, from biggest to smallest
+LOOT_EXPLOSION_TORGUE_WAVES = 9
+LOOT_EXPLOSION_TORGUE_SIZE = (
+    "THE BIGGEST, LOUDEST, MOST BADASS LOOT EXPLOSION EVER!!! "
+    "SO MUCH LOOT IT'S BASICALLY ONE GIANT EXPLOSIOOOOON!!!"
+)
+LOOT_EXPLOSION_SIZES = (
+    (0, "a small loot explosion"),
+    (1, "a loot explosion"),
+    (2, "a hefty loot explosion"),
+    (3, "a big loot explosion"),
+    (6, "a huge loot explosion"),
+)
+
 
 # =====================================================
-# Badassasaurus (Long Way to the Top) constants
+# Long Way to the Top constants
 # =====================================================
-BADASSASAURUS_BALANCE_PATHS = (
-    "GD_Iris_Population_TAS.Balance.Iris_PawnBalance_Truckasaurus",
-    "GD_Iris_Population_TAS.Balance.Iris_PawnBalance_Truckasaurus_Runable",
-)
-BADASSASAURUS_ARCHETYPE_PATH = "GD_Truckasaurus.Character.Pawn_Truckasaurus"
 LONG_WAY_TO_THE_TOP_MISSION_PATH = "GD_IrisEpisode06.M_IrisEp6_LongWayToTheTop"
 LONG_WAY_TO_THE_TOP_LOOTSPLOSION_EVENT_NAME = "Lootsplosion"
 LONG_WAY_TO_THE_TOP_LOOTSPLOSION_LEVEL = "Iris_DL1_TAS_Dynamic"
-BADASSASAURUS_LEGENDARY_WAVES = 1
 
 
 # =====================================================
-# Raid boss constants
+# Boss loot explosions
 # =====================================================
-HYPERIUS_BALANCE_PATH = "GD_Orchid_Pop_RaidEngineer.PawnBalance_Orchid_RaidEngineer"
-HYPERIUS_ARCHETYPE_PATH = "GD_Orchid_RaidEngineer.Character.Pawn_Orchid_RaidEngineer"
-HYPERIUS_LEGENDARY_WAVES = 2
-
-MASTER_GEE_BALANCE_PATH = (
-    "GD_Orchid_Pop_RaidShaman.Balance.PawnBalance_Orchid_RaidShaman"
-)
-MASTER_GEE_ARCHETYPE_PATH = "GD_Orchid_RaidShaman.Character.Pawn_Orchid_RaidShaman"
-MASTER_GEE_LEGENDARY_WAVES = 2
-
-DEXIDUOUS_BALANCE_PATH = "GD_Sage_Pop_Drifter.Balance.PawnBalance_DrifterRaid"
-DEXIDUOUS_ARCHETYPE_PATH = "GD_DrifterRaid.Character.Pawn_DrifterRaid"
-DEXIDUOUS_LEGENDARY_WAVES = 5
-
-VERMIVOROUS_BALANCE_PATH = "GD_Population_BugMorph.Balance.PawnBalance_BugMorphRaid"
-VERMIVOROUS_ARCHETYPE_PATH = "GD_BugMorphRaid.Character.Pawn_BugMoprhRaid"
-VERMIVOROUS_LEGENDARY_WAVES = 10
-
-
-@dataclass(frozen=True)
-class RaidBossLootExplosion:
-    option: BoolOption
-    balance_path: str
-    archetype_path: str
+@dataclass
+class BossLootExplosion:
+    name: str
+    balance_paths: tuple[str, ...]
+    archetype_path: str | None
     legendary_waves: int
+    # The explosion only happens after this mission is completed.
+    required_mission_path: str | None = None
+    # Replaces the E-tech waves with the Long Way to the Top lootsplosion.
+    replays_torgue_vault_lootsplosion: bool = False
+    description: str = field(init=False)
+    option: BoolOption = field(init=False)
+
+    def __post_init__(self) -> None:
+        self.description = self.build_description()
+        self.option = BoolOption(
+            identifier=self.name,
+            value=True,
+            description=self.description,
+        )
+
+    def build_description(self) -> str:
+        boss_name = self.name.removesuffix(" the Invincible")
+
+        if self.legendary_waves >= LOOT_EXPLOSION_TORGUE_WAVES:
+            return (
+                f"{boss_name} drops guaranteed Legendary or Pearlescent weapons "
+                f"when killed. {LOOT_EXPLOSION_TORGUE_SIZE}"
+            )
+
+        if self.replays_torgue_vault_lootsplosion:
+            explosion = (
+                f"{boss_name} repeats the lootsplosion from the end of Mr. Torgue's "
+                "Long Way to the Top mission"
+            )
+        else:
+            size = next(
+                size
+                for minimum_waves, size in LOOT_EXPLOSION_SIZES
+                if self.legendary_waves >= minimum_waves
+            )
+            explosion = f"{boss_name} drops {size}"
+
+        if self.legendary_waves == 0:
+            reward = "" if self.replays_torgue_vault_lootsplosion else " of E-techs"
+        elif self.legendary_waves == 1:
+            reward = " with a guaranteed Legendary or Pearlescent weapon"
+        else:
+            reward = " with guaranteed Legendary or Pearlescent weapons"
+
+        condition = (
+            " when killed, after the mission is completed."
+            if self.required_mission_path is not None
+            else " when killed."
+        )
+        return explosion + reward + condition
+
+
+BOSS_LOOT_EXPLOSIONS = (
+    # Badassasaurus Rex
+    BossLootExplosion(
+        name="Badassasaurus Rex",
+        balance_paths=(
+            "GD_Iris_Population_TAS.Balance.Iris_PawnBalance_Truckasaurus",
+            "GD_Iris_Population_TAS.Balance.Iris_PawnBalance_Truckasaurus_Runable",
+        ),
+        archetype_path="GD_Truckasaurus.Character.Pawn_Truckasaurus",
+        legendary_waves=1,
+        # The mission triggers its own lootsplosion until it is completed.
+        required_mission_path=LONG_WAY_TO_THE_TOP_MISSION_PATH,
+        replays_torgue_vault_lootsplosion=True,
+    ),
+
+    # Jackenstein
+    BossLootExplosion(
+        name="Jackenstein",
+        balance_paths=("GD_Sage_Pop_PrimalBeast.Balance.PawnBalance_Sage_FinalBoss",),
+        archetype_path="GD_Sage_FinalBoss.Character.Pawn_Sage_FinalBoss",
+        legendary_waves=1,
+    ),
+
+    # Terramorphous the Invincible
+    BossLootExplosion(
+        name="Terramorphous the Invincible",
+        balance_paths=(
+            "GD_Population_Thresher.Balance.Unique.PawnBalance_ThresherRaid",
+        ),
+        archetype_path="GD_Thresher_Raid.Character.Pawn_Thresher_Raid",
+        legendary_waves=2,
+    ),
+
+    # Vermivorous the Invincible
+    BossLootExplosion(
+        name="Vermivorous the Invincible",
+        balance_paths=("GD_Population_BugMorph.Balance.PawnBalance_BugMorphRaid",),
+        archetype_path="GD_BugMorphRaid.Character.Pawn_BugMoprhRaid",
+        legendary_waves=10,
+    ),
+
+    # Hyperius the Invincible
+    BossLootExplosion(
+        name="Hyperius the Invincible",
+        balance_paths=("GD_Orchid_Pop_RaidEngineer.PawnBalance_Orchid_RaidEngineer",),
+        archetype_path="GD_Orchid_RaidEngineer.Character.Pawn_Orchid_RaidEngineer",
+        legendary_waves=2,
+    ),
+
+    # Master Gee the Invincible
+    BossLootExplosion(
+        name="Master Gee the Invincible",
+        balance_paths=(
+            "GD_Orchid_Pop_RaidShaman.Balance.PawnBalance_Orchid_RaidShaman",
+        ),
+        archetype_path="GD_Orchid_RaidShaman.Character.Pawn_Orchid_RaidShaman",
+        legendary_waves=2,
+    ),
+
+    # Pyro Pete the Invincible
+    BossLootExplosion(
+        name="Pyro Pete the Invincible",
+        balance_paths=(
+            "GD_Iris_Population_RaidPete.Balance.Iris_PawnBalance_RaidPete",
+        ),
+        archetype_path="GD_Iris_Raid_PyroPete.Character.Pawn_Iris_Raid_PyroPete",
+        legendary_waves=0,
+    ),
+
+    # Voracidous the Invincible
+    BossLootExplosion(
+        name="Voracidous the Invincible",
+        balance_paths=("GD_Sage_Raid_Beast.Population.Balance_Sage_Raid_Beast",),
+        archetype_path="GD_Sage_Raid_Beast.Character.Pawn_Sage_Raid_Beast",
+        legendary_waves=4,
+    ),
+
+    # Dexiduous the Invincible
+    BossLootExplosion(
+        name="Dexiduous the Invincible",
+        balance_paths=("GD_Sage_Pop_Drifter.Balance.PawnBalance_DrifterRaid",),
+        archetype_path="GD_DrifterRaid.Character.Pawn_DrifterRaid",
+        legendary_waves=8,
+    ),
+
+    # The Invincible Son of Crawmerax the Invincible (only the raid version, the
+    # regular Son of Crawmerax shares the same pawn archetype)
+    BossLootExplosion(
+        name="The Invincible Son of Crawmerax",
+        balance_paths=("GD_Crawmerax_Son.Population.PawnBalance_Crawmerax_Son_Raid",),
+        archetype_path=None,
+        legendary_waves=2,
+    ),
+)
 
 
 # =====================================================
@@ -144,61 +279,9 @@ def option_better_loot_of_the_day(_opt: BoolOption, new_value: bool) -> None:
     set_better_loot_of_the_day(new_value)
 
 
-option_badassasaurus_loot_explosion = BoolOption(
-    identifier="Badassasaurus Rex",
-    value=True,
-    description=(
-        "Triggers the lootsplosion from the end of Mr. Torgue's Long Way to the Top "
-        "mission every time the Badassasaurus Rex dies, after the mission is "
-        "completed, with a guaranteed Legendary or Pearlescent weapon."
-    ),
-)
-
-option_hyperius_loot_explosion = BoolOption(
-    identifier="Hyperius the Invincible",
-    value=True,
-    description=(
-        "Hyperius drops a loot explosion with guaranteed Legendary or "
-        "Pearlescent weapons when killed."
-    ),
-)
-
-option_master_gee_loot_explosion = BoolOption(
-    identifier="Master Gee the Invincible",
-    value=True,
-    description=(
-        "Master Gee drops a loot explosion with guaranteed Legendary or "
-        "Pearlescent weapons when killed."
-    ),
-)
-
-option_dexiduous_loot_explosion = BoolOption(
-    identifier="Dexiduous the Invincible",
-    value=True,
-    description=(
-        "Dexiduous drops a great loot explosion with guaranteed Legendary or "
-        "Pearlescent weapons when killed."
-    ),
-)
-
-option_vermivorous_loot_explosion = BoolOption(
-    identifier="Vermivorous the Invincible",
-    value=True,
-    description=(
-        "Vermivorous drops a huge loot explosion with guaranteed Legendary or "
-        "Pearlescent weapons when killed."
-    ),
-)
-
 option_boss_loot_explosions = NestedOption(
     identifier="Boss Loot Explosions",
-    children=[
-        option_badassasaurus_loot_explosion,
-        option_hyperius_loot_explosion,
-        option_master_gee_loot_explosion,
-        option_dexiduous_loot_explosion,
-        option_vermivorous_loot_explosion,
-    ],
+    children=[boss.option for boss in BOSS_LOOT_EXPLOSIONS],
     description=(
         "Bosses that drop a loot explosion of Rare weapons and E-techs, "
         "plus waves of guaranteed Legendary or Pearlescent weapons."
@@ -209,33 +292,6 @@ option_debug = BoolOption(
     identifier="Debug Logging",
     value=False,
     description="Logs boss deaths, mission checks and triggered events to the SDK log.",
-)
-
-RAID_BOSS_LOOT_EXPLOSIONS = (
-    RaidBossLootExplosion(
-        option_hyperius_loot_explosion,
-        HYPERIUS_BALANCE_PATH,
-        HYPERIUS_ARCHETYPE_PATH,
-        HYPERIUS_LEGENDARY_WAVES,
-    ),
-    RaidBossLootExplosion(
-        option_master_gee_loot_explosion,
-        MASTER_GEE_BALANCE_PATH,
-        MASTER_GEE_ARCHETYPE_PATH,
-        MASTER_GEE_LEGENDARY_WAVES,
-    ),
-    RaidBossLootExplosion(
-        option_dexiduous_loot_explosion,
-        DEXIDUOUS_BALANCE_PATH,
-        DEXIDUOUS_ARCHETYPE_PATH,
-        DEXIDUOUS_LEGENDARY_WAVES,
-    ),
-    RaidBossLootExplosion(
-        option_vermivorous_loot_explosion,
-        VERMIVOROUS_BALANCE_PATH,
-        VERMIVOROUS_ARCHETYPE_PATH,
-        VERMIVOROUS_LEGENDARY_WAVES,
-    ),
 )
 
 
@@ -291,12 +347,15 @@ def is_duplicate_pawn_death(pawn: UObject) -> bool:
 
 
 def is_pawn_of(
-    pawn: UObject, balance_paths: tuple[str, ...], archetype_path: str
+    pawn: UObject, balance_paths: tuple[str, ...], archetype_path: str | None
 ) -> bool:
     balance_state = getattr(pawn, "BalanceDefinitionState", None)
     balance = getattr(balance_state, "BalanceDefinition", None)
     if balance is not None and balance._path_name() in balance_paths:
         return True
+
+    if archetype_path is None:
+        return False
 
     archetype = pawn.ObjectArchetype
     return archetype is not None and archetype._path_name() == archetype_path
@@ -357,13 +416,14 @@ def spawn_loot_waves(pawn: UObject, pool_paths: tuple[str, ...], waves: int) -> 
     spawner.ApplyBehaviorToContext(pawn, IGNORE_STRUCT, None, None, None, IGNORE_STRUCT)
 
 
-def spawn_loot_explosion(pawn: UObject, legendary_waves: int) -> None:
+def spawn_legendary_waves(pawn: UObject, legendary_waves: int) -> None:
+    if legendary_waves > 0:
+        spawn_loot_waves(pawn, LOOT_EXPLOSION_LEGENDARY_POOL_PATHS, legendary_waves)
+    debug_log(f"{legendary_waves} Legendary waves around {pawn._path_name()}.")
+
+
+def spawn_etech_waves(pawn: UObject) -> None:
     spawn_loot_waves(pawn, LOOT_EXPLOSION_ETECH_POOL_PATHS, LOOT_EXPLOSION_ETECH_WAVES)
-    spawn_loot_waves(pawn, LOOT_EXPLOSION_LEGENDARY_POOL_PATHS, legendary_waves)
-    debug_log(
-        f"Loot explosion with {legendary_waves} Legendary waves "
-        f"around {pawn._path_name()}."
-    )
 
 
 # =====================================================
@@ -423,7 +483,7 @@ def set_better_loot_explosion(enabled: bool) -> None:
 
 
 # =====================================================
-# Badassasaurus (Long Way to the Top) functions
+# Long Way to the Top functions
 # =====================================================
 def find_long_way_to_the_top_lootsplosion_event() -> UObject | None:
     for event in find_all("SeqEvent_Console"):
@@ -456,37 +516,37 @@ def trigger_long_way_to_the_top_lootsplosion(pc: UObject) -> None:
     debug_log(f"Lootsplosion event: {event._path_name()}; activated: {activated}.")
 
 
-def handle_badassasaurus_death(pawn: UObject, pc: UObject) -> None:
-    if not option_badassasaurus_loot_explosion.value or not is_pawn_of(
-        pawn, BADASSASAURUS_BALANCE_PATHS, BADASSASAURUS_ARCHETYPE_PATH
-    ):
-        return
-
-    debug_log(f"Badassasaurus died: {pawn._path_name()}.")
-
-    # The mission triggers its own lootsplosion until it is completed.
-    mission_status = get_mission_status(pc, LONG_WAY_TO_THE_TOP_MISSION_PATH)
-    if mission_status != MISSION_STATUS_COMPLETE:
-        debug_log(f"Ignoring Badassasaurus death; mission status: {mission_status}.")
-        return
-
-    trigger_long_way_to_the_top_lootsplosion(pc)
-    spawn_loot_waves(
-        pawn, LOOT_EXPLOSION_LEGENDARY_POOL_PATHS, BADASSASAURUS_LEGENDARY_WAVES
-    )
-
-
 # =====================================================
-# Raid boss functions
+# Boss loot explosion functions
 # =====================================================
-def handle_raid_boss_death(pawn: UObject) -> None:
-    for raid_boss in RAID_BOSS_LOOT_EXPLOSIONS:
-        if raid_boss.option.value and is_pawn_of(
-            pawn, (raid_boss.balance_path,), raid_boss.archetype_path
+def find_boss_loot_explosion(pawn: UObject) -> BossLootExplosion | None:
+    for boss in BOSS_LOOT_EXPLOSIONS:
+        if boss.option.value and is_pawn_of(
+            pawn, boss.balance_paths, boss.archetype_path
         ):
-            debug_log(f"{raid_boss.option.identifier} died: {pawn._path_name()}.")
-            spawn_loot_explosion(pawn, raid_boss.legendary_waves)
+            return boss
+    return None
+
+
+def handle_boss_death(pawn: UObject, pc: UObject) -> None:
+    boss = find_boss_loot_explosion(pawn)
+    if boss is None:
+        return
+
+    debug_log(f"{boss.name} died: {pawn._path_name()}.")
+
+    if boss.required_mission_path is not None:
+        mission_status = get_mission_status(pc, boss.required_mission_path)
+        if mission_status != MISSION_STATUS_COMPLETE:
+            debug_log(f"Ignoring {boss.name} death; mission status: {mission_status}.")
             return
+
+    if boss.replays_torgue_vault_lootsplosion:
+        trigger_long_way_to_the_top_lootsplosion(pc)
+    else:
+        spawn_etech_waves(pawn)
+
+    spawn_legendary_waves(pawn, boss.legendary_waves)
 
 
 # =====================================================
@@ -508,14 +568,9 @@ def on_pawn_died(
         return
 
     try:
-        handle_badassasaurus_death(caller, pc)
+        handle_boss_death(caller, pc)
     except Exception as exc:  # noqa: BLE001
-        report_error(f"Badassasaurus death handling failed: {exc}")
-
-    try:
-        handle_raid_boss_death(caller)
-    except Exception as exc:  # noqa: BLE001
-        report_error(f"Raid boss death handling failed: {exc}")
+        report_error(f"Boss death handling failed: {exc}")
 
 
 @hook("WillowGame.WillowGameInfo:InitGame", Type.POST)
