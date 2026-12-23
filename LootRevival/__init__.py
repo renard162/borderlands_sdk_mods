@@ -49,18 +49,17 @@ LOOT_EXPLOSION_ETECH_WAVES = 20
 LOOT_EXPLOSION_SCATTER_RADIUS = 64.0
 LOOT_EXPLOSION_SPAWN_VELOCITY = (600.0, 0.0, 300.0)
 
-# Loot explosion size by minimum number of Legendary waves, from biggest to smallest
-LOOT_EXPLOSION_TORGUE_WAVES = 9
-LOOT_EXPLOSION_TORGUE_SIZE = (
-    "THE BIGGEST, LOUDEST, MOST BADASS LOOT EXPLOSION EVER!!! "
-    "SO MUCH LOOT IT'S BASICALLY ONE GIANT EXPLOSIOOOOON!!!"
-)
+# Loot explosion size by minimum number of Legendary waves
 LOOT_EXPLOSION_SIZES = (
-    (0, "a small loot explosion"),
-    (1, "a loot explosion"),
-    (2, "a hefty loot explosion"),
-    (3, "a big loot explosion"),
-    (6, "a huge loot explosion"),
+    (0, "a small loot explosion."),
+    (1, "a loot explosion."),
+    (2, "a hefty loot explosion."),
+    (3, "a big loot explosion."),
+    (6, "a huge loot explosion."),
+    (
+        9,
+        "THE BIGGEST, LOUDEST, MOST BADASS LOOT EXPLOSION EVER!!! SO MUCH LOOT IT'S BASICALLY ONE GIANT EXPLOSIOOOOON!!!"
+    ),
 )
 
 
@@ -98,39 +97,12 @@ class BossLootExplosion:
 
     def build_description(self) -> str:
         boss_name = self.name.removesuffix(" the Invincible")
-
-        if self.legendary_waves >= LOOT_EXPLOSION_TORGUE_WAVES:
-            return (
-                f"{boss_name} drops guaranteed Legendary or Pearlescent weapons "
-                f"when killed. {LOOT_EXPLOSION_TORGUE_SIZE}"
-            )
-
-        if self.replays_torgue_vault_lootsplosion:
-            explosion = (
-                f"{boss_name} repeats the lootsplosion from the end of Mr. Torgue's "
-                "Long Way to the Top mission"
-            )
-        else:
-            size = next(
-                size
-                for minimum_waves, size in LOOT_EXPLOSION_SIZES
-                if self.legendary_waves >= minimum_waves
-            )
-            explosion = f"{boss_name} drops {size}"
-
-        if self.legendary_waves == 0:
-            reward = "" if self.replays_torgue_vault_lootsplosion else " of E-techs"
-        elif self.legendary_waves == 1:
-            reward = " with a guaranteed Legendary or Pearlescent weapon"
-        else:
-            reward = " with guaranteed Legendary or Pearlescent weapons"
-
-        condition = (
-            " when killed, after the mission is completed."
-            if self.required_mission_path is not None
-            else " when killed."
+        _, size = max(
+            (minimum_waves, size)
+            for minimum_waves, size in LOOT_EXPLOSION_SIZES
+            if self.legendary_waves >= minimum_waves
         )
-        return explosion + reward + condition
+        return f"{boss_name} drops {size}"
 
 
 BOSS_LOOT_EXPLOSIONS = (
@@ -279,13 +251,19 @@ def option_better_loot_of_the_day(_opt: BoolOption, new_value: bool) -> None:
     set_better_loot_of_the_day(new_value)
 
 
+option_loot_explosions = BoolOption(
+    identifier="Loot Explosions",
+    value=True,
+    description=(
+        "Bosses drop a burst of Rare weapons and E-techs when killed, which may "
+        "include Legendary and Pearlescent weapons."
+    ),
+)
+
 option_boss_loot_explosions = NestedOption(
     identifier="Boss Loot Explosions",
     children=[boss.option for boss in BOSS_LOOT_EXPLOSIONS],
-    description=(
-        "Bosses that drop a loot explosion of Rare weapons and E-techs, "
-        "plus waves of guaranteed Legendary or Pearlescent weapons."
-    ),
+    description="Choose which bosses drop a loot explosion.",
 )
 
 option_debug = BoolOption(
@@ -529,6 +507,9 @@ def find_boss_loot_explosion(pawn: UObject) -> BossLootExplosion | None:
 
 
 def handle_boss_death(pawn: UObject, pc: UObject) -> None:
+    if not option_loot_explosions.value:
+        return
+
     boss = find_boss_loot_explosion(pawn)
     if boss is None:
         return
@@ -614,6 +595,7 @@ mod = build_mod(
     on_disable=on_disable,
     options=[
         option_better_loot_of_the_day,
+        option_loot_explosions,
         option_boss_loot_explosions,
         option_debug,
     ],
