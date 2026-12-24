@@ -19,20 +19,20 @@ Requires the Willow2 Mod Manager. Install the mod in `sdk_mods`, restart the gam
 - **Boss Loot Explosions**: each boss below can be toggled individually. The bigger the explosion, the more Legendary and Pearlescent weapons it brings.
     - **Badassasaurus Rex**: repeats the lootsplosion from the end of Mr. Torgue's "Long Way to the Top" mission on every kill, once the mission is completed.
     - **Jackenstein**: drops a loot explosion.
-    - **Terramorphous the Invincible**: drops a hefty loot explosion.
+    - **Terramorphous the Invincible**: drops a big loot explosion.
     - **Vermivorous the Invincible**: drops THE BIGGEST, LOUDEST, MOST BADASS LOOT EXPLOSION EVER, worth the effort it takes to spawn.
     - **Hyperius the Invincible**: drops a hefty loot explosion.
     - **Master Gee the Invincible**: drops a hefty loot explosion.
     - **Pyro Pete the Invincible**: drops a small loot explosion.
     - **Voracidous the Invincible**: drops a big loot explosion.
     - **Dexiduous the Invincible**: drops a huge loot explosion.
-    - **The Invincible Son of Crawmerax**: drops a hefty loot explosion. The regular Son of Crawmerax is not changed.
+    - **The Invincible Son of Crawmerax**: drops a big loot explosion. The regular Son of Crawmerax is not changed.
 
 The Torgue vault lootsplosion is always improved while the mod is enabled, both at the end of the mission and on the Badassasaurus Rex repeats.
 
 # Changelog
 
-- 1.1.0:
+- 1.1.1:
     - Boss loot explosions for Terramorphous, Pyro Pete, Voracidous, the Invincible Son of Crawmerax and Jackenstein
     - Bigger loot explosion for Dexiduous
     - Loot explosion sizes, from small to THE BIGGEST, LOUDEST, MOST BADASS LOOT EXPLOSION EVER
