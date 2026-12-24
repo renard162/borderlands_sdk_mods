@@ -135,7 +135,7 @@ BOSS_LOOT_EXPLOSIONS = (
             "GD_Population_Thresher.Balance.Unique.PawnBalance_ThresherRaid",
         ),
         archetype_path="GD_Thresher_Raid.Character.Pawn_Thresher_Raid",
-        legendary_waves=2,
+        legendary_waves=3,
     ),
 
     # Vermivorous the Invincible
