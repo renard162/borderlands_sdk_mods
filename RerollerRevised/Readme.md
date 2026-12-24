@@ -1,6 +1,6 @@
 # Reroller Revised
 
-Reroll mission rewards at the cost of Eridium, directly on the mission reward screen. This gives Eridium a lasting purpose and removes the need for read-only farming.
+Reroll mission rewards and vending machine stock at the cost of Eridium, directly on their screens. This gives Eridium a lasting purpose and removes the need for read-only farming.
 
 Requires the Willow2 Mod Manager with Mods Base 1.12 or later. No other libraries are needed. Install the `.sdkmod` in `sdk_mods`, disable or remove the original Reward Reroller, and restart the game.
 
@@ -10,13 +10,15 @@ On the mission reward screen, press the key bound to the secondary use action, o
 
 Rewards that the game would send directly to the backpack, because the mission screen is not open, are shown on the delayed reward screen instead, so they can also be rerolled.
 
+The same key works while a vending machine is open. It restocks every vending machine in the map, including the Item of the Day, as if the shop timer had ended. The timer itself is not changed. It is not available in the black market, while comparing items, or for co-op players other than the host.
+
 ## Options
 
-- **Eridium Cost**: the amount of Eridium spent on each reroll, from 1 to 25. The default is 4.
+- **Eridium Cost**: the amount of Eridium spent on each reward or vending machine reroll, from 1 to 25. The default is 4.
 
 ## Validation
 
-Rerolling different weapons and items was validated in game, using the final mission of the Clan Wars quest line. Multiplayer behavior has not been validated yet.
+Rerolling different weapons and items was validated in game, using the final mission of the Clan Wars quest line. Vending machine rerolls and multiplayer behavior have not been validated yet.
 
 ## License
 
@@ -28,6 +30,8 @@ All credit for this mod goes to ZetaDaemon, the author of the original [Reward R
 
 # Changelog
 
+- 1.1.0:
+    - Added vending machine rerolls
 - 1.0.0:
     - Recreated the mod following the modern PythonSDK standards
     - Fixed missions with multiple rewards losing their choices and offering the player only one possible reward
