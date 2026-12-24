@@ -1,0 +1,20 @@
+[project]
+name = "RerollerRevised"
+version = "1.0.0"
+authors = [{ name = "renard162" }, { name = "ZetaDaemon" }]
+description = """\
+Reroll mission rewards at the cost of Eridium.
+Missions with two reward choices keep both choices after a reroll.
+The Eridium cost of each reroll is configurable.
+Based on Reward Reroller by ZetaDaemon.
+"""
+
+[project.urls]
+Changelog = "https://github.com/renard162/borderlands_sdk_mods/blob/master/RerollerRevised/Readme.md"
+
+[tool.sdkmod]
+name = "Reroller Revised"
+license = {name = "GPL-3.0", url = "https://choosealicense.com/licenses/gpl-3.0/" }
+supported_games = ["BL2"]
+coop_support = "Unknown"
+version = "1.0.0"
