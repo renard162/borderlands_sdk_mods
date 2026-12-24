@@ -260,6 +260,15 @@ option_loot_explosions = BoolOption(
     ),
 )
 
+option_bigger_loot_explosions = BoolOption(
+    identifier="Legendary Overload",
+    value=False,
+    description=(
+        "YOU KNOW WHAT THIS LOOT EXPLOSION NEEDS? MORE LEGENDARIES!!! "
+        "SO MANY THAT THEY STOP BEING SPECIAL!!! JUST LIKE BL3!!!"
+    ),
+)
+
 option_boss_loot_explosions = NestedOption(
     identifier="Boss Loot Explosions",
     children=[boss.option for boss in BOSS_LOOT_EXPLOSIONS],
@@ -527,7 +536,11 @@ def handle_boss_death(pawn: UObject, pc: UObject) -> None:
     else:
         spawn_etech_waves(pawn)
 
-    spawn_legendary_waves(pawn, boss.legendary_waves)
+    legendary_waves = boss.legendary_waves
+    if option_bigger_loot_explosions.value:
+        legendary_waves = (legendary_waves + 1) * 3
+
+    spawn_legendary_waves(pawn, legendary_waves)
 
 
 # =====================================================
@@ -596,6 +609,7 @@ mod = build_mod(
     options=[
         option_better_loot_of_the_day,
         option_loot_explosions,
+        option_bigger_loot_explosions,
         option_boss_loot_explosions,
         option_debug,
     ],
