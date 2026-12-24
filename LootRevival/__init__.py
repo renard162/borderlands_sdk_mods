@@ -38,7 +38,7 @@ _last_error: str | None = None
 # =====================================================
 # Loot explosion constants
 # =====================================================
-# Waves of one Rare weapon plus one E-tech or Legendary weapon, as in the UCP Plus
+# Waves of one Rare weapon plus one E-tech or Legendary weapon, as in the improved
 # Torgue vault. The E-tech waves match the ticks of the four Lootsploder spawners.
 LOOT_EXPLOSION_ETECH_POOL_PATHS = (RARE_WEAPON_POOL_PATH, ETECH_WEAPON_POOL_PATH)
 LOOT_EXPLOSION_LEGENDARY_POOL_PATHS = (
@@ -209,7 +209,7 @@ LOOTSPLODER_BEHAVIORS_PATH = (
     ":AIBehaviorProviderDefinition_0"
 )
 
-# Item pools from UCP Plus "Make the Torgue Vault spawn E-techs"
+# Item pools that make the Torgue vault lootsplosion spawn E-techs
 LOOTSPLODER_SPAWN_POOLS = {
     "Behavior_SpawnItems_75": LOOT_EXPLOSION_ETECH_POOL_PATHS,
     "Behavior_SpawnItems_76": LOOT_EXPLOSION_ETECH_POOL_PATHS,
@@ -225,7 +225,7 @@ _lootsploder_original_pools: dict[str, list[WrappedStruct]] = {}
 # =====================================================
 # Loot of the Day constants and global variables
 # =====================================================
-# Rarity weights from UCP Plus "Better IOTD"
+# Rarity weights of the improved Loot of the Day
 LOOT_OF_THE_DAY_WEIGHTS = {
     "GD_ItemPools_Shop.Misc.Att_IOTD_Weighting_03_Uncommon": 0.0,
     "GD_ItemPools_Shop.Misc.Att_IOTD_Weighting_04_Rare": 0.62,
