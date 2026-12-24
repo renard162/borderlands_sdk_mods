@@ -6,7 +6,7 @@ Requires the Willow2 Mod Manager with Mods Base 1.12 or later. No other librarie
 
 ## Usage
 
-On the mission reward screen, press the key bound to the secondary use action, or Y on a gamepad. The key, the cost and the current balance are shown at the bottom of the screen. All reward choices are rerolled together. Missions without item rewards cannot be rerolled.
+On the mission reward screen, press the reroll key, which is Q by default on the keyboard and Y on a gamepad. The keyboard key is the one bound to **Secondary Use** in the game controls, so it changes if you rebind that action. The key, the cost and the current balance are shown at the bottom of the screen. All reward choices are rerolled together. Missions without item rewards cannot be rerolled.
 
 Rewards that the game would send directly to the backpack, because the mission screen is not open, are shown on the delayed reward screen instead, so they can also be rerolled.
 
@@ -19,10 +19,6 @@ The **Reward reroller** and **Vending reroller** submenus have the same options,
 - **Enable**: allows the reroll. Enabled by default.
 - **Cost (Eridium)** or **Cost (Torgue Tokens)**: the amount spent on each reroll, from 1 to 50. The default is 4 Eridium for rewards and 1 Torgue Token for vending machines.
 
-## Validation
-
-Rerolling different weapons and items was validated in game, using the final mission of the Clan Wars quest line. Vending machine rerolls and the timer restart were also validated in game. The option submenus, the Torgue Token cost and multiplayer behavior have not been validated yet.
-
 ## License
 
 GPL-3.0, the same license as the original mod.
@@ -33,9 +29,8 @@ All credit for this mod goes to ZetaDaemon, the author of the original [Reward R
 
 # Changelog
 
-- 1.1.0:
-    - Added vending machine rerolls, which cost Torgue Tokens and also restart the shop timer
-    - Added separate submenus to enable each reroll and set its cost, replacing the Eridium Cost option
 - 1.0.0:
     - Recreated the mod following the modern PythonSDK standards
     - Fixed missions with multiple rewards losing their choices and offering the player only one possible reward
+    - Added vending machine rerolls, which cost Torgue Tokens and also restart the shop timer
+    - Added options to control the amount of currency spent on each reward and vending machine reroll
