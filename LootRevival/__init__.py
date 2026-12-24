@@ -196,7 +196,7 @@ BOSS_LOOT_EXPLOSIONS = (
         name="The Invincible Son of Crawmerax",
         balance_paths=("GD_Crawmerax_Son.Population.PawnBalance_Crawmerax_Son_Raid",),
         archetype_path=None,
-        legendary_waves=2,
+        legendary_waves=3,
     ),
 )
 
@@ -265,7 +265,7 @@ option_bigger_loot_explosions = BoolOption(
     value=False,
     description=(
         "YOU KNOW WHAT THIS LOOT EXPLOSION NEEDS? MORE LEGENDARIES!!! "
-        "SO MANY THAT THEY STOP BEING SPECIAL!!! JUST LIKE BL3!!!"
+        "SO MANY THAT THEY STOP BEING SPECIAL!!! JUST LIKE BORDERLANDS 3!!!"
     ),
 )
 
