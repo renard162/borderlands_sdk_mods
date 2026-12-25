@@ -37,7 +37,7 @@ class Reroller:
     target: str
     currency: int
     currency_name: str
-    tooltip_format: str
+    currency_symbol: str
     default_cost: int
     option_enable: BoolOption = field(init=False)
     option_cost: SliderOption = field(init=False)
@@ -84,10 +84,9 @@ class Reroller:
             key = "(Y)"
         else:
             key = f"[{get_keyboard_reroll_key(pc)}]"
-        price = self.tooltip_format.format(
-            cost=int(self.option_cost.value), balance=self.get_balance(pc)
-        )
-        return f"{key} Reroll ({price})"
+        cost = f"{int(self.option_cost.value)}{self.currency_symbol}"
+        balance = f"{self.get_balance(pc)}{self.currency_symbol}"
+        return f"{key} Reroll ({cost} / {balance})"
 
 
 reward_reroller = Reroller(
@@ -95,7 +94,7 @@ reward_reroller = Reroller(
     target="mission rewards",
     currency=CURRENCY_ERIDIUM,
     currency_name="Eridium",
-    tooltip_format="{cost}E/{balance}E",
+    currency_symbol="E",
     default_cost=4,
 )
 
@@ -104,7 +103,7 @@ vending_reroller = Reroller(
     target="the stock of vending machines",
     currency=CURRENCY_TORGUE_TOKENS,
     currency_name="Torgue Tokens",
-    tooltip_format="{cost}/{balance} Torgue Token",
+    currency_symbol="TT",
     default_cost=1,
 )
 
