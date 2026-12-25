@@ -29,6 +29,9 @@ All credit for this mod goes to ZetaDaemon, the author of the original [Reward R
 
 # Changelog
 
+- 1.0.1:
+    - Shortened Torgue Tokens to TT in the vending machine tooltip, matching the Eridium format
+    - Added spacing between the cost and the current balance in the reroll tooltips
 - 1.0.0:
     - Recreated the mod following the modern PythonSDK standards
     - Fixed missions with multiple rewards losing their choices and offering the player only one possible reward
