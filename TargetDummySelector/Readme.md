@@ -1,28 +1,31 @@
 # Target Dummy Selector
 
-Choose which target dummy stays in Marcus' shooting range, in Sanctuary: Flesh, Armor or Shield.
+Adds Armor and Shield target dummies to Marcus' shooting range, in Sanctuary. Use all three at once, one in each lane, or choose a single one.
 
-After the Rock, Paper, Genocide missions, the game leaves a permanent dummy for weapon testing, but it is always the flesh one. This mod replaces it with the armored loader or the shielded target from those same missions, so you can also test your weapons against armor and shields.
+After the Rock, Paper, Genocide missions, the game leaves a permanent dummy for weapon testing, but it is always the flesh one. This mod adds the armored loader and the shielded target from those same missions, so you can also test your weapons against armor and shields.
 
-In Borderlands: The Pre-Sequel, all three types of target dummy are available to use. The idea of this mod is to bring that variety to Borderlands 2, with one selectable dummy at a time.
+In Borderlands: The Pre-Sequel, all three types of target dummy are available to use. The idea of this mod is to bring that to Borderlands 2.
 
-Requires the Willow2 Mod Manager. Install the `.sdkmod` in `sdk_mods`, restart the game and select the dummy in the mod menu.
+Requires the Willow2 Mod Manager. Install the `.sdkmod` in `sdk_mods`, restart the game and, if you want a single dummy, select it in the mod menu.
 
 ## Usage
 
-The mod only works after **Rock, Paper, Genocide: Slag Weapons!**, the last mission of the chain, is completed and turned in. Until then the missions are not changed, and the selected dummy appears as soon as the mission is turned in.
+The mod only works after **Rock, Paper, Genocide: Slag Weapons!**, the last mission of the chain, is completed and turned in. Until then the missions are not changed, and the selected dummies appear as soon as the mission is turned in.
 
-When you select another dummy, the current one moves back to the start of the rail before being replaced, which takes a few seconds. The new dummy then moves forward to the usual position.
+With all three dummies, Flesh uses the rail of the middle lane, as in the original game, and Armor and Shield stand still in the side lanes, each with a copy of the platform.
+
+When you select another dummy for the rail, the current one moves back to the start of the rail before being replaced, which takes a few seconds. The new dummy then moves forward to the usual position.
 
 ## Options
 
-- **Target Dummy**: the dummy used in the shooting range. The default is Flesh.
+- **Target Dummy**: the dummies used in the shooting range. The default is All.
+    - **All**: the three dummies below at once, one in each lane.
     - **Flesh**: the original permanent dummy.
     - **Armor**: the loader from the Corrosive Weapons mission.
     - **Shield**: the shielded target from the Shock Weapons mission.
 - **Debug Logging**: logs the dummy changes to the SDK log. Disabled by default.
 
-Disabling the mod brings the original dummy back.
+Disabling the mod removes the added dummies and brings the original one back.
 
 ## Notes
 
@@ -36,5 +39,6 @@ Disabling the mod brings the original dummy back.
 
 - 1.0.0:
     - Initial release
-    - Flesh, Armor and Shield options for the permanent target dummy
+    - All three target dummies at once, one in each lane
+    - Options to use a single Flesh, Armor or Shield dummy
     - Optional debug logging

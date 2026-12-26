@@ -3,8 +3,9 @@ name = "TargetDummySelector"
 version = "1.0.0"
 authors = [{ name = "renard162" }]
 description = """\
-Selects the permanent target dummy of Marcus' shooting range, in Sanctuary: Flesh, Armor or Shield.
-Test your weapons against any of them, with nearly endless health.
+Adds Armor and Shield target dummies to Marcus' shooting range, in Sanctuary.
+Use all three dummies at once, one in each lane, or select a single one: Flesh, Armor or Shield.
+All of them have nearly endless health.
 Only works after turning in the mission "Rock, Paper, Genocide: Slag Weapons!".
 """
 

@@ -1,9 +1,9 @@
 from dataclasses import dataclass
 
 from mods_base import BoolOption, DropdownOption, build_mod, get_pc, hook
-from unrealsdk import find_object, logging
+from unrealsdk import find_class, find_object, logging, make_struct
 from unrealsdk.hooks import Type
-from unrealsdk.unreal import BoundFunction, UObject, WrappedStruct
+from unrealsdk.unreal import BoundFunction, UObject, WeakPointer, WrappedStruct
 
 # =====================================================
 # Constants and global variables
@@ -77,10 +77,29 @@ MISSION_DUMMIES = {
 }
 DUMMIES = {FLESH: FLESH_DUMMY, **MISSION_DUMMIES}
 
+# All dummies at once: Flesh on the rail and the others standing in the side lanes.
+ALL = "All"
+# Distance from the lane of the rail to the center of each side lane.
+SIDE_LANE_OFFSETS = {"Armor": -336.0, "Shield": 368.0}
+# Distance that the rail moves its dummy towards the player.
+RAIL_LENGTH = 664.0
+
+# Pieces of the platform that carries the dummy, in the same level as the den.
+PLATFORM_BASE_NAME = "InterpActor_4"
+PLATFORM_PROP_NAMES = ("InterpActor_52", "InterpActor_53", "InterpActor_54")
+PLATFORM_HOLDER_NAME = "WillowInteractiveObject_1108"
+PLATFORM_HOLDER_MESH_PATH = (
+    "GD_Z1_RockPaperGenocideData.IO_RockPaperGenocide_TargetHolder"
+    ":StaticMeshComponent_8089"
+)
+# Distance from the dummy to the base of the platform, behind it.
+PLATFORM_DISTANCE = 52.0
+
 _is_enabled = False
 _last_error: str | None = None
 _pending_selection: str | None = None
 _return_elapsed = 0.0
+_side_actors: dict[str, WeakPointer] = {}
 
 
 # =====================================================
@@ -88,10 +107,11 @@ _return_elapsed = 0.0
 # =====================================================
 @DropdownOption(
     identifier="Target Dummy",
-    value=FLESH,
-    choices=list(DUMMIES),
+    value=ALL,
+    choices=[*DUMMIES, ALL],
     description=(
         "Selects the permanent target dummy of Marcus' shooting range. "
+        "All places one dummy in each lane. "
         "Only works after completing Rock, Paper, Genocide: Slag Weapons!"
     ),
 ).set_on_change()
@@ -204,6 +224,10 @@ def find_den(pc: UObject) -> UObject | None:
     return None
 
 
+def get_rail_dummy(selection: str) -> DummyType:
+    return DUMMIES[FLESH if selection == ALL else selection]
+
+
 def is_dummy_active(den: UObject, actor: UObject | None, dummy: DummyType) -> bool:
     population = den.PopulationDef
     if population is None or population._path_name() != dummy.population_path:
@@ -217,10 +241,11 @@ def is_dummy_active(den: UObject, actor: UObject | None, dummy: DummyType) -> bo
 
 
 def replace_dummy(pc: UObject, den: UObject, selection: str) -> None:
-    dummy = DUMMIES[selection]
+    dummy = get_rail_dummy(selection)
     master = pc.GetWillowGlobals().GetPopulationMaster()
     population = find_object("WillowPopulationDefinition", dummy.population_path)
     master.DestroySpawnedActors(Opportunity=den, bDontSaveActors=True)
+    remove_side_dummies()
 
     restore_mission_dummies()
     if selection in MISSION_DUMMIES:
@@ -230,6 +255,9 @@ def replace_dummy(pc: UObject, den: UObject, selection: str) -> None:
     # The den spawns a single actor in total, so the count must be cleared.
     den.SpawnData.NumTotalActors = 0
     debug_log(f"Dummy replaced: {selection}; den enabled: {den.IsEnabled}.")
+
+    if selection == ALL:
+        spawn_side_dummies(pc, den)
 
 
 def update_dummy(
@@ -260,7 +288,13 @@ def update_dummy(
 
         master = pc.GetWillowGlobals().GetPopulationMaster()
         actor = master.GetActorSpawnedFromOpportunity(Opportunity=den, ActorIndex=0)
-        if is_dummy_active(den, actor, DUMMIES[selection]):
+        if selection != ALL and _side_actors:
+            remove_side_dummies()
+            restore_mission_dummies()
+
+        if is_dummy_active(den, actor, get_rail_dummy(selection)):
+            if selection == ALL:
+                spawn_side_dummies(pc, den)
             return
 
         matinee = find_matinee(den)
@@ -270,6 +304,130 @@ def update_dummy(
             start_return(matinee, selection)
     except Exception as exc:  # noqa: BLE001
         report_error(f"Dummy update failed ({reason}): {exc}")
+
+
+# =====================================================
+# Side lane functions
+# =====================================================
+def get_side_actor(name: str) -> UObject | None:
+    reference = _side_actors.get(name)
+    actor = None if reference is None else reference()
+    return None if actor is None or actor.bDeleteMe else actor
+
+
+def spawn_side_dummies(pc: UObject, den: UObject) -> None:
+    """Spawn the missing side dummies. They do not move, as there is a single rail."""
+    if not den.IsEnabled or pc.Pawn is None:
+        # The map is still loading. Another hook runs when it is ready.
+        return
+
+    master = pc.GetWillowGlobals().GetPopulationMaster()
+    point = den.SpawnPoints[0]
+    for name, offset in SIDE_LANE_OFFSETS.items():
+        if get_side_actor(name) is not None:
+            continue
+
+        dummy = DUMMIES[name]
+        set_permanent_behavior(dummy, True)
+        population = find_object("WillowPopulationDefinition", dummy.population_path)
+        actor = master.SpawnActor(
+            TheFactory=population.ActorArchetypeList[0].SpawnFactory,
+            SpawnLocationContextObject=den,
+            SpawnLocation=make_struct(
+                "Vector",
+                X=point.Location.X + offset,
+                Y=point.Location.Y - RAIL_LENGTH,
+                Z=point.Location.Z,
+            ),
+            SpawnRotation=point.Rotation,
+            GameStage=den.GetGameStage(),
+            Rarity=den.GetRarity(),
+        )
+        if actor is None:
+            report_error(f"The {name} dummy could not be spawned.")
+            continue
+
+        _side_actors[name] = WeakPointer(actor)
+        debug_log(f"Side dummy spawned: {name}; location: {actor.Location}.")
+
+    spawn_side_platforms(den)
+
+
+def spawn_side_platforms(den: UObject) -> None:
+    """Copy the platform of the rail to the side lanes."""
+    level_path = den._path_name().rpartition(".")[0]
+    base = find_object("InterpActor", f"{level_path}.{PLATFORM_BASE_NAME}")
+    pieces = []
+    for name in PLATFORM_PROP_NAMES:
+        prop = find_object("InterpActor", f"{level_path}.{name}")
+        pieces.append((prop, prop.StaticMeshComponent))
+    pieces.append(
+        (
+            find_object(
+                "WillowInteractiveObject", f"{level_path}.{PLATFORM_HOLDER_NAME}"
+            ),
+            find_object("StaticMeshComponent", PLATFORM_HOLDER_MESH_PATH),
+        )
+    )
+
+    # The original platform may be anywhere on the rail, so only the distances between
+    # its pieces are used.
+    base_y = den.SpawnPoints[0].Location.Y - RAIL_LENGTH + PLATFORM_DISTANCE
+    offset_y = base_y - base.Location.Y
+    for lane, offset_x in SIDE_LANE_OFFSETS.items():
+        for source, mesh in pieces:
+            key = f"{lane} {source.Name}"
+            if get_side_actor(key) is None:
+                spawn_platform_piece(den, key, source, mesh, offset_x, offset_y)
+
+
+def spawn_platform_piece(
+    den: UObject,
+    key: str,
+    source: UObject,
+    mesh: UObject,
+    offset_x: float,
+    offset_y: float,
+) -> None:
+    location = source.Location
+    actor = den.Spawn(
+        SpawnClass=find_class("DynamicSMActor_Spawnable"),
+        SpawnLocation=make_struct(
+            "Vector", X=location.X + offset_x, Y=location.Y + offset_y, Z=location.Z
+        ),
+        SpawnRotation=source.Rotation,
+        bNoCollisionFail=True,
+    )
+    if actor is None:
+        report_error(f"The platform piece could not be spawned: {key}.")
+        return
+
+    _side_actors[key] = WeakPointer(actor)
+    # The platform is only visual, so it must not block shots or the dummy.
+    actor.SetCollision(False, False)
+    actor.SetDrawScale(source.DrawScale)
+    actor.SetDrawScale3D(source.DrawScale3D)
+    actor.SetStaticMesh(
+        NewMesh=mesh.StaticMesh,
+        NewTranslation=mesh.Translation,
+        NewRotation=mesh.Rotation,
+        NewScale3D=make_struct(
+            "Vector",
+            X=mesh.Scale * mesh.Scale3D.X,
+            Y=mesh.Scale * mesh.Scale3D.Y,
+            Z=mesh.Scale * mesh.Scale3D.Z,
+        ),
+    )
+    debug_log(f"Platform piece spawned: {key}; location: {actor.Location}.")
+
+
+def remove_side_dummies() -> None:
+    for name in list(_side_actors):
+        actor = get_side_actor(name)
+        if actor is not None:
+            actor.Destroy()
+            debug_log(f"Side actor removed: {name}.")
+    _side_actors.clear()
 
 
 # =====================================================
@@ -356,6 +514,7 @@ def on_map_loaded(
 ) -> None:
     # The next character may still have the missions to do.
     stop_return()
+    _side_actors.clear()
     try:
         restore_mission_dummies()
     except Exception as exc:  # noqa: BLE001
@@ -363,13 +522,15 @@ def on_map_loaded(
 
 
 @hook("GearboxFramework.PopulationOpportunity:OnToggle", Type.PRE)
+@hook("GearboxFramework.PopulationOpportunity:OnToggle", Type.POST)
 def on_den_toggled(
     caller: UObject,
     _params: WrappedStruct,
     _ret: object,
     _func: BoundFunction,
 ) -> None:
-    # Runs before the den is enabled, so the first dummy is already the selected one.
+    # Runs before the den is enabled, so the first dummy is already the selected one,
+    # and after it, as the side dummies are only spawned with the den enabled.
     if caller._path_name() in DEN_PATHS:
         update_dummy(option_dummy.value, "den toggled")
 
