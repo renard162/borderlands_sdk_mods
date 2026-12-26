@@ -69,9 +69,7 @@ MISSION_DUMMIES = {
 SIDE_LANE_OFFSETS = {"Armor": -336.0, "Shield": 368.0}
 # Distance that the rail moves its dummy towards the player.
 RAIL_LENGTH = 664.0
-# Duration of the movement on the rail.
-RETURN_SECONDS = 5.0
-# Time for the game to remove the side dummies after they return.
+# Time for the game to remove the side dummies.
 REMOVAL_TIMEOUT_SECONDS = 1.0
 
 # Pieces of the platform that carries the dummy, in the same level as the den.
@@ -87,8 +85,8 @@ PLATFORM_DISTANCE = 52.0
 
 _is_enabled = False
 _last_error: str | None = None
-_is_returning = False
-_return_elapsed = 0.0
+_is_removing = False
+_removal_elapsed = 0.0
 _last_game_time: float | None = None
 _side_actors: dict[str, WeakPointer] = {}
 
@@ -239,7 +237,6 @@ def spawn_side_dummies(pc: UObject, den: UObject) -> None:
         # The map is still loading. Another hook runs when it is ready.
         return
 
-    master = pc.GetWillowGlobals().GetPopulationMaster()
     point = den.SpawnPoints[0]
     for name, offset in SIDE_LANE_OFFSETS.items():
         if get_side_actor(name) is not None:
@@ -247,28 +244,52 @@ def spawn_side_dummies(pc: UObject, den: UObject) -> None:
 
         dummy = MISSION_DUMMIES[name]
         set_permanent_behavior(dummy, True)
-        population = find_object("WillowPopulationDefinition", dummy.population_path)
-        actor = master.SpawnActor(
-            TheFactory=population.ActorArchetypeList[0].SpawnFactory,
-            SpawnLocationContextObject=den,
-            SpawnLocation=make_struct(
-                "Vector",
-                X=point.Location.X + offset,
-                Y=point.Location.Y - RAIL_LENGTH,
-                Z=point.Location.Z,
-            ),
-            SpawnRotation=point.Rotation,
-            GameStage=den.GetGameStage(),
-            Rarity=den.GetRarity(),
+        location = make_struct(
+            "Vector",
+            X=point.Location.X + offset,
+            Y=point.Location.Y - RAIL_LENGTH,
+            Z=point.Location.Z,
         )
+        actor = spawn_dummy(pc, den, dummy, location, point.Rotation)
         if actor is None:
             report_error(f"The {name} dummy could not be spawned.")
             continue
 
         _side_actors[name] = WeakPointer(actor)
-        debug_log(f"Side dummy spawned: {name}; location: {actor.Location}.")
+        debug_log(f"Side dummy spawned: {name}; level: {actor.GetExpLevel()}.")
 
     spawn_side_platforms(den)
+
+
+def spawn_dummy(
+    pc: UObject,
+    den: UObject,
+    dummy: DummyType,
+    location: WrappedStruct,
+    rotation: WrappedStruct,
+) -> UObject | None:
+    master = pc.GetWillowGlobals().GetPopulationMaster()
+    population = find_object("WillowPopulationDefinition", dummy.population_path)
+    balance = find_object("AIPawnBalanceDefinition", dummy.balance_path)
+    flesh_balance = find_object("AIPawnBalanceDefinition", FLESH_BALANCE_PATH)
+
+    # The Armor dummy is two levels above the area, so use the level of the original
+    # dummy. It is only read during the spawn, so the change is undone right after it.
+    original_level = balance.DefaultExpLevel.BaseValueAttribute
+    balance.DefaultExpLevel.BaseValueAttribute = (
+        flesh_balance.DefaultExpLevel.BaseValueAttribute
+    )
+    try:
+        return master.SpawnActor(
+            TheFactory=population.ActorArchetypeList[0].SpawnFactory,
+            SpawnLocationContextObject=den,
+            SpawnLocation=location,
+            SpawnRotation=rotation,
+            GameStage=den.GetGameStage(),
+            Rarity=den.GetRarity(),
+        )
+    finally:
+        balance.DefaultExpLevel.BaseValueAttribute = original_level
 
 
 def spawn_side_platforms(den: UObject) -> None:
@@ -339,72 +360,25 @@ def spawn_platform_piece(
     debug_log(f"Platform piece spawned: {key}; location: {actor.Location}.")
 
 
-# =====================================================
-# Side dummy return functions
-# =====================================================
-def get_live_side_actors() -> list[UObject]:
+def update_removal(delta_time: float) -> bool:
+    """Remove the side dummies. Return whether it is finished."""
+    global _removal_elapsed
+
     actors = [get_side_actor(name) for name in _side_actors]
-    return [actor for actor in actors if actor is not None]
-
-
-def get_rail_position(elapsed: float) -> float:
-    """Get the distance moved, with the same easing as the original rail."""
-    progress = min(elapsed / RETURN_SECONDS, 1.0)
-    return RAIL_LENGTH * progress * progress * (3.0 - 2.0 * progress)
-
-
-def move_side_actors(actors: list[UObject], delta_time: float) -> None:
-    global _return_elapsed
-
-    if _return_elapsed == 0:
-        debug_log("Returning the side dummies.")
-        for actor in actors:
-            actor.bCollideWorld = False
-            actor.SetCollision(False, False)
-
-    previous_position = get_rail_position(_return_elapsed)
-    _return_elapsed += delta_time
-    distance = get_rail_position(_return_elapsed) - previous_position
-    for actor in actors:
-        location = actor.Location
-        actor.SetLocation(
-            make_struct("Vector", X=location.X, Y=location.Y + distance, Z=location.Z)
-        )
-
-    if _return_elapsed >= RETURN_SECONDS:
-        remove_side_actors(actors)
-
-
-def remove_side_actors(actors: list[UObject]) -> None:
-    global _return_elapsed
-
-    _return_elapsed = RETURN_SECONDS
-    for actor in actors:
-        actor.SetHidden(True)
-        actor.SetCollision(False, False)
-        # The game refuses Destroy for these actors, but removes the expired ones.
-        actor.LifeSpan = 0.001
-
-
-def update_return(delta_time: float) -> bool:
-    """Move the side dummies back and remove them. Return whether it is finished."""
-    global _return_elapsed
-
-    actors = get_live_side_actors()
+    actors = [actor for actor in actors if actor is not None]
     if not actors:
         debug_log("Side dummies removed.")
         return True
 
-    if _return_elapsed < RETURN_SECONDS:
-        if _is_enabled:
-            # Enabled again during the movement, so new dummies replace these ones.
-            remove_side_actors(actors)
-        else:
-            move_side_actors(actors, delta_time)
-        return False
+    if _removal_elapsed == 0:
+        for actor in actors:
+            actor.SetHidden(True)
+            actor.SetCollision(False, False)
+            # The game refuses Destroy for these actors, but removes the expired ones.
+            actor.LifeSpan = 0.001
 
-    _return_elapsed += delta_time
-    if _return_elapsed < RETURN_SECONDS + REMOVAL_TIMEOUT_SECONDS:
+    _removal_elapsed += delta_time
+    if _removal_elapsed < REMOVAL_TIMEOUT_SECONDS:
         return False
 
     report_error(f"The game did not remove {len(actors)} side actors.")
@@ -422,10 +396,10 @@ def start_updates() -> None:
 
 
 def stop_updates() -> None:
-    global _is_returning
+    global _is_removing
 
     on_player_tick.disable()
-    _is_returning = False
+    _is_removing = False
 
 
 def update_side_dummies(pc: UObject | None) -> None:
@@ -447,8 +421,8 @@ def update_side_dummies(pc: UObject | None) -> None:
     if delta_time <= 0:
         return
 
-    if _is_returning:
-        if not update_return(delta_time):
+    if _is_removing:
+        if not update_removal(delta_time):
             return
         _side_actors.clear()
         restore_mission_dummies()
@@ -548,24 +522,21 @@ def on_save_game(
 # Mod lifecycle functions
 # =====================================================
 def on_enable() -> None:
-    global _is_enabled, _is_returning, _last_error
+    global _is_enabled, _last_error
 
     _is_enabled = True
     _last_error = None
-    if _is_returning and _return_elapsed == 0:
-        # Disabled and enabled again in the menu, so nothing has moved yet.
-        _is_returning = False
     update_dummies("mod enabled")
 
 
 def on_disable() -> None:
-    global _is_enabled, _is_returning, _last_error, _return_elapsed
+    global _is_enabled, _is_removing, _last_error, _removal_elapsed
 
     _is_enabled = False
     _last_error = None
-    if not _is_returning:
-        _is_returning = True
-        _return_elapsed = 0.0
+    if not _is_removing:
+        _is_removing = True
+        _removal_elapsed = 0.0
     # The definitions are restored when the side dummies are removed.
     start_updates()
 
