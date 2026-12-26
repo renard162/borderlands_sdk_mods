@@ -24,12 +24,9 @@ Disabling the mod removes the Armor and Shield dummies as soon as the menu is cl
 
 ## Notes
 
-- The Armor and Shield dummies have the same health multiplier as the original permanent dummy.
-- The shield has 1000 times its normal capacity. A higher value would stop the game from showing damage numbers. If a very strong build depletes it, the damage goes to flesh until the shield recharges.
 - All three dummies have the same level. In the original mission, the Armor dummy is two levels above the others.
-- The Armor dummy has its own fire resistance, as in the original mission. Keep this in mind when comparing damage numbers.
+- The Armor dummy is pure armor. In the original mission, it also has an extra fire resistance, like many of the game's loaders, which this mod removes from the permanent dummy.
 - The dummy in the infested Sanctuary, from Commander Lilith & the Fight for Sanctuary, is not changed.
-- Co-op has not been tested. Changes are applied by the host only.
 
 # Changelog
 

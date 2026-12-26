@@ -36,13 +36,14 @@ class DummyType:
     class_path: str
     behavior_path: str
     has_shield: bool = False
+    # Original multiplier of the fire damage, for dummies that have one.
+    fire_multiplier: float | None = None
 
 
 # The original permanent dummy, which is not changed. The others copy its behavior.
 FLESH_BALANCE_PATH = "GD_Population_Psycho.Balance.PawnBalance_TargetDummy_Target"
-FLESH_BEHAVIOR_PATH = (
-    "GD_TargetDummy.Character.CharClass_TargetDummy_Target:BehaviorProviderDefinition_5"
-)
+FLESH_CLASS_PATH = "GD_TargetDummy.Character.CharClass_TargetDummy_Target"
+FLESH_BEHAVIOR_PATH = f"{FLESH_CLASS_PATH}:BehaviorProviderDefinition_5"
 # Dummies used by the missions, which need changes to work as a permanent target.
 MISSION_DUMMIES = {
     "Armor": DummyType(
@@ -53,6 +54,7 @@ MISSION_DUMMIES = {
             "GD_TargetDummyBot.Character.CharClass_TargetDummyBot"
             ":BehaviorProviderDefinition_84"
         ),
+        fire_multiplier=0.25,
     ),
     "Shield": DummyType(
         population_path="GD_Population_Psycho.Population.PopDef_TargetDummy_Shield",
@@ -165,6 +167,9 @@ def set_permanent_behavior(dummy: DummyType, enabled: bool) -> None:
     ai_class.BehaviorProviderDefinition = behavior
     balance.PlayThroughs[0].AttributeStartingValues = attributes
 
+    if dummy.fire_multiplier is not None:
+        set_fire_multiplier(ai_class, None if enabled else dummy.fire_multiplier)
+
     if enabled and dummy.has_shield:
         shield_multiplier = find_object("AttributeDefinition", SHIELD_MULTIPLIER_PATH)
         values = balance.PlayThroughs[0].AttributeStartingValues
@@ -172,6 +177,19 @@ def set_permanent_behavior(dummy: DummyType, enabled: bool) -> None:
         values[-1].Attribute = shield_multiplier
         values[-1].BaseValue.BaseValueConstant = SHIELD_MULTIPLIER
         values[-1].BaseValue.BaseValueScaleConstant = 1.0
+
+
+def set_fire_multiplier(ai_class: UObject, value: float | None) -> None:
+    """Set the fire damage multiplier, or use the neutral one if there is no value."""
+    flesh_class = find_object("AIClassDefinition", FLESH_CLASS_PATH)
+    neutral = flesh_class.BaseIncendiaryDamageModifiers
+    modifiers = ai_class.BaseIncendiaryDamageModifiers
+    modifiers.ResistanceToImpact.BaseValueConstant = (
+        neutral.ResistanceToImpact.BaseValueConstant if value is None else value
+    )
+    modifiers.ResistanceToStatusEffect.BaseValueConstant = (
+        neutral.ResistanceToStatusEffect.BaseValueConstant if value is None else value
+    )
 
 
 def restore_mission_dummies() -> None:
