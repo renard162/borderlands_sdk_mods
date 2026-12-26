@@ -8,7 +8,7 @@ from unrealsdk.unreal import BoundFunction, UObject, WeakPointer, WrappedStruct
 # =====================================================
 # Constants and global variables
 # =====================================================
-MOD_NAME = "Target Dummy Selector"
+MOD_NAME = "Target Dummy Trio"
 NM_CLIENT = 3
 MISSION_STATUS_COMPLETE = 4
 
