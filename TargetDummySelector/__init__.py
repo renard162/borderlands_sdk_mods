@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 
-from mods_base import BoolOption, DropdownOption, build_mod, get_pc, hook
+from mods_base import BoolOption, build_mod, get_pc, hook
 from unrealsdk import find_class, find_object, logging, make_struct
 from unrealsdk.hooks import Type
 from unrealsdk.unreal import BoundFunction, UObject, WeakPointer, WrappedStruct
@@ -21,11 +21,6 @@ DEN_PATHS = (
     "SanctuaryAir_Dynamic.TheWorld:PersistentLevel.PopulationOpportunityDen_28",
 )
 
-# Matinee that moves the dummy forward on every spawn, in the same level as the den.
-MATINEE_NAME = "Main_Sequence.TargetDummy.SeqAct_Interp_0"
-MATINEE_REVERSE_INPUT = 1
-RETURN_TIMEOUT_SECONDS = 15.0
-
 SHIELD_MULTIPLIER_PATH = (
     "GD_Balance_HealthAndDamage.AIParameters.Attribute_EnemyShieldMaxValueMultiplier"
 )
@@ -43,15 +38,10 @@ class DummyType:
     has_shield: bool = False
 
 
-FLESH = "Flesh"
-FLESH_DUMMY = DummyType(
-    population_path="GD_Population_Psycho.Population.PopDef_TargetDummy_Target",
-    balance_path="GD_Population_Psycho.Balance.PawnBalance_TargetDummy_Target",
-    class_path="GD_TargetDummy.Character.CharClass_TargetDummy_Target",
-    behavior_path=(
-        "GD_TargetDummy.Character.CharClass_TargetDummy_Target"
-        ":BehaviorProviderDefinition_5"
-    ),
+# The original permanent dummy, which is not changed. The others copy its behavior.
+FLESH_BALANCE_PATH = "GD_Population_Psycho.Balance.PawnBalance_TargetDummy_Target"
+FLESH_BEHAVIOR_PATH = (
+    "GD_TargetDummy.Character.CharClass_TargetDummy_Target:BehaviorProviderDefinition_5"
 )
 # Dummies used by the missions, which need changes to work as a permanent target.
 MISSION_DUMMIES = {
@@ -75,14 +65,14 @@ MISSION_DUMMIES = {
         has_shield=True,
     ),
 }
-DUMMIES = {FLESH: FLESH_DUMMY, **MISSION_DUMMIES}
-
-# All dummies at once: Flesh on the rail and the others standing in the side lanes.
-ALL = "All"
 # Distance from the lane of the rail to the center of each side lane.
 SIDE_LANE_OFFSETS = {"Armor": -336.0, "Shield": 368.0}
 # Distance that the rail moves its dummy towards the player.
 RAIL_LENGTH = 664.0
+# Duration of the movement on the rail.
+RETURN_SECONDS = 5.0
+# Time for the game to remove the side dummies after they return.
+REMOVAL_TIMEOUT_SECONDS = 1.0
 
 # Pieces of the platform that carries the dummy, in the same level as the den.
 PLATFORM_BASE_NAME = "InterpActor_4"
@@ -97,28 +87,15 @@ PLATFORM_DISTANCE = 52.0
 
 _is_enabled = False
 _last_error: str | None = None
-_pending_selection: str | None = None
+_is_returning = False
 _return_elapsed = 0.0
+_last_game_time: float | None = None
 _side_actors: dict[str, WeakPointer] = {}
 
 
 # =====================================================
 # Options
 # =====================================================
-@DropdownOption(
-    identifier="Target Dummy",
-    value=ALL,
-    choices=[*DUMMIES, ALL],
-    description=(
-        "Selects the permanent target dummy of Marcus' shooting range. "
-        "All places one dummy in each lane. "
-        "Only works after completing Rock, Paper, Genocide: Slag Weapons!"
-    ),
-).set_on_change()
-def option_dummy(_opt: DropdownOption, new_value: str) -> None:
-    update_dummy(new_value, "option change")
-
-
 option_debug = BoolOption(
     identifier="Debug Logging",
     value=False,
@@ -178,13 +155,13 @@ def set_permanent_behavior(dummy: DummyType, enabled: bool) -> None:
     balance = find_object("AIPawnBalanceDefinition", dummy.balance_path)
 
     # The mission behaviors kill the dummy or move it when it is damaged.
-    behavior_path = FLESH_DUMMY.behavior_path if enabled else dummy.behavior_path
+    behavior_path = FLESH_BEHAVIOR_PATH if enabled else dummy.behavior_path
     behavior = find_object("BehaviorProviderDefinition", behavior_path)
 
     # The health multiplier is the only attribute here. Mission dummies have none.
     attributes = []
     if enabled:
-        flesh_balance = find_object("AIPawnBalanceDefinition", FLESH_DUMMY.balance_path)
+        flesh_balance = find_object("AIPawnBalanceDefinition", FLESH_BALANCE_PATH)
         attributes = flesh_balance.PlayThroughs[0].AttributeStartingValues
 
     ai_class.BehaviorProviderDefinition = behavior
@@ -224,53 +201,9 @@ def find_den(pc: UObject) -> UObject | None:
     return None
 
 
-def get_rail_dummy(selection: str) -> DummyType:
-    return DUMMIES[FLESH if selection == ALL else selection]
-
-
-def is_dummy_active(den: UObject, actor: UObject | None, dummy: DummyType) -> bool:
-    population = den.PopulationDef
-    if population is None or population._path_name() != dummy.population_path:
-        return False
-    if actor is None:
-        return True
-
-    # The game may restore a dummy saved in a previous visit to the map.
-    balance = actor.BalanceDefinitionState.BalanceDefinition
-    return balance is None or balance._path_name() == dummy.balance_path
-
-
-def replace_dummy(pc: UObject, den: UObject, selection: str) -> None:
-    dummy = get_rail_dummy(selection)
-    master = pc.GetWillowGlobals().GetPopulationMaster()
-    population = find_object("WillowPopulationDefinition", dummy.population_path)
-    master.DestroySpawnedActors(Opportunity=den, bDontSaveActors=True)
-    remove_side_dummies()
-
-    restore_mission_dummies()
-    if selection in MISSION_DUMMIES:
-        set_permanent_behavior(dummy, True)
-    den.PopulationDef = population
-
-    # The den spawns a single actor in total, so the count must be cleared.
-    den.SpawnData.NumTotalActors = 0
-    debug_log(f"Dummy replaced: {selection}; den enabled: {den.IsEnabled}.")
-
-    if selection == ALL:
-        spawn_side_dummies(pc, den)
-
-
-def update_dummy(
-    selection: str, reason: str, *, mission_completed: bool = False
-) -> None:
-    global _pending_selection
-
+def update_dummies(reason: str, *, mission_completed: bool = False) -> None:
+    """Request the side dummies, which are spawned when the game is not paused."""
     if not _is_enabled:
-        return
-
-    if _pending_selection is not None:
-        # The dummy is already returning, so only change what replaces it.
-        _pending_selection = selection
         return
 
     try:
@@ -286,22 +219,7 @@ def update_dummy(
             debug_log(f"Mission not complete, nothing changed ({reason}).")
             return
 
-        master = pc.GetWillowGlobals().GetPopulationMaster()
-        actor = master.GetActorSpawnedFromOpportunity(Opportunity=den, ActorIndex=0)
-        if selection != ALL and _side_actors:
-            remove_side_dummies()
-            restore_mission_dummies()
-
-        if is_dummy_active(den, actor, get_rail_dummy(selection)):
-            if selection == ALL:
-                spawn_side_dummies(pc, den)
-            return
-
-        matinee = find_matinee(den)
-        if actor is None or is_at_start(matinee):
-            replace_dummy(pc, den, selection)
-        else:
-            start_return(matinee, selection)
+        start_updates()
     except Exception as exc:  # noqa: BLE001
         report_error(f"Dummy update failed ({reason}): {exc}")
 
@@ -327,7 +245,7 @@ def spawn_side_dummies(pc: UObject, den: UObject) -> None:
         if get_side_actor(name) is not None:
             continue
 
-        dummy = DUMMIES[name]
+        dummy = MISSION_DUMMIES[name]
         set_permanent_behavior(dummy, True)
         population = find_object("WillowPopulationDefinition", dummy.population_path)
         actor = master.SpawnActor(
@@ -421,88 +339,144 @@ def spawn_platform_piece(
     debug_log(f"Platform piece spawned: {key}; location: {actor.Location}.")
 
 
-def remove_side_dummies() -> None:
-    for name in list(_side_actors):
-        actor = get_side_actor(name)
-        if actor is not None:
-            actor.Destroy()
-            debug_log(f"Side actor removed: {name}.")
-    _side_actors.clear()
-
-
 # =====================================================
-# Dummy return functions
+# Side dummy return functions
 # =====================================================
-def find_matinee(den: UObject) -> UObject:
-    level_path = den._path_name().rpartition(".")[0]
-    return find_object("SeqAct_Interp", f"{level_path}.{MATINEE_NAME}")
+def get_live_side_actors() -> list[UObject]:
+    actors = [get_side_actor(name) for name in _side_actors]
+    return [actor for actor in actors if actor is not None]
 
 
-def is_at_start(matinee: UObject) -> bool:
-    return not matinee.bIsPlaying and matinee.Position <= 0
+def get_rail_position(elapsed: float) -> float:
+    """Get the distance moved, with the same easing as the original rail."""
+    progress = min(elapsed / RETURN_SECONDS, 1.0)
+    return RAIL_LENGTH * progress * progress * (3.0 - 2.0 * progress)
 
 
-def start_return(matinee: UObject, selection: str) -> None:
-    """Move the dummy back. It is replaced when the animation finishes."""
-    global _pending_selection, _return_elapsed
-
-    # The movement is relative to the current position, so spawning a new dummy
-    # without returning first would move it further forward every time.
-    matinee.ForceActivateInput(MATINEE_REVERSE_INPUT)
-    _pending_selection = selection
-    _return_elapsed = 0.0
-    on_return_tick.enable()
-    debug_log(f"Returning the dummy before replacing it: {selection}.")
-
-
-def stop_return() -> None:
-    global _pending_selection
-
-    on_return_tick.disable()
-    _pending_selection = None
-    if not _is_enabled:
-        # The mod was disabled during the animation.
-        restore_mission_dummies()
-
-
-def update_return(delta_time: float) -> None:
+def move_side_actors(actors: list[UObject], delta_time: float) -> None:
     global _return_elapsed
 
-    selection = _pending_selection
-    pc = get_host_pc()
-    den = None if pc is None else find_den(pc)
-    if selection is None or pc is None or den is None:
-        # The map was left during the animation.
-        stop_return()
-        return
+    if _return_elapsed == 0:
+        debug_log("Returning the side dummies.")
+        for actor in actors:
+            actor.bCollideWorld = False
+            actor.SetCollision(False, False)
 
-    if is_at_start(find_matinee(den)):
-        stop_return()
-        replace_dummy(pc, den, selection)
-        return
+    previous_position = get_rail_position(_return_elapsed)
+    _return_elapsed += delta_time
+    distance = get_rail_position(_return_elapsed) - previous_position
+    for actor in actors:
+        location = actor.Location
+        actor.SetLocation(
+            make_struct("Vector", X=location.X, Y=location.Y + distance, Z=location.Z)
+        )
+
+    if _return_elapsed >= RETURN_SECONDS:
+        remove_side_actors(actors)
+
+
+def remove_side_actors(actors: list[UObject]) -> None:
+    global _return_elapsed
+
+    _return_elapsed = RETURN_SECONDS
+    for actor in actors:
+        actor.SetHidden(True)
+        actor.SetCollision(False, False)
+        # The game refuses Destroy for these actors, but removes the expired ones.
+        actor.LifeSpan = 0.001
+
+
+def update_return(delta_time: float) -> bool:
+    """Move the side dummies back and remove them. Return whether it is finished."""
+    global _return_elapsed
+
+    actors = get_live_side_actors()
+    if not actors:
+        debug_log("Side dummies removed.")
+        return True
+
+    if _return_elapsed < RETURN_SECONDS:
+        if _is_enabled:
+            # Enabled again during the movement, so new dummies replace these ones.
+            remove_side_actors(actors)
+        else:
+            move_side_actors(actors, delta_time)
+        return False
 
     _return_elapsed += delta_time
-    if _return_elapsed > RETURN_TIMEOUT_SECONDS:
-        stop_return()
-        report_error("The dummy did not return, so it was not replaced.")
+    if _return_elapsed < RETURN_SECONDS + REMOVAL_TIMEOUT_SECONDS:
+        return False
+
+    report_error(f"The game did not remove {len(actors)} side actors.")
+    return True
+
+
+# =====================================================
+# Update functions
+# =====================================================
+def start_updates() -> None:
+    global _last_game_time
+
+    _last_game_time = None
+    on_player_tick.enable()
+
+
+def stop_updates() -> None:
+    global _is_returning
+
+    on_player_tick.disable()
+    _is_returning = False
+
+
+def update_side_dummies(pc: UObject | None) -> None:
+    global _last_game_time
+
+    den = None if pc is None else find_den(pc)
+    if pc is None or den is None:
+        # The map was left, so its actors no longer exist.
+        _side_actors.clear()
+        stop_updates()
+        restore_mission_dummies()
+        return
+
+    # The mod menu pauses the game. Actors changed during a pause are not updated on
+    # the screen and may keep a wrong scale, so wait for the game time to advance.
+    game_time = pc.WorldInfo.TimeSeconds
+    delta_time = 0.0 if _last_game_time is None else game_time - _last_game_time
+    _last_game_time = game_time
+    if delta_time <= 0:
+        return
+
+    if _is_returning:
+        if not update_return(delta_time):
+            return
+        _side_actors.clear()
+        restore_mission_dummies()
+
+    stop_updates()
+    if _is_enabled:
+        spawn_side_dummies(pc, den)
 
 
 # =====================================================
 # Hooks
 # =====================================================
-# Only enabled while the dummy is returning, so it is not passed to build_mod.
+# Only enabled while there is something to update, even with the mod disabled, so it is
+# not passed to build_mod.
 @hook("WillowGame.WillowPlayerController:PlayerTick", Type.POST)
-def on_return_tick(
-    _caller: UObject,
-    params: WrappedStruct,
+def on_player_tick(
+    caller: UObject,
+    _params: WrappedStruct,
     _ret: object,
     _func: BoundFunction,
 ) -> None:
     try:
-        update_return(params.DeltaTime)
+        pc = get_host_pc()
+        if pc is None or caller == pc:
+            update_side_dummies(pc)
     except Exception as exc:  # noqa: BLE001
-        stop_return()
-        report_error(f"Dummy return failed: {exc}")
+        stop_updates()
+        report_error(f"Side dummy update failed: {exc}")
 
 
 @hook("WillowGame.WillowGameInfo:InitGame", Type.POST)
@@ -513,7 +487,7 @@ def on_map_loaded(
     _func: BoundFunction,
 ) -> None:
     # The next character may still have the missions to do.
-    stop_return()
+    stop_updates()
     _side_actors.clear()
     try:
         restore_mission_dummies()
@@ -521,7 +495,6 @@ def on_map_loaded(
         report_error(f"Definition restoration failed: {exc}")
 
 
-@hook("GearboxFramework.PopulationOpportunity:OnToggle", Type.PRE)
 @hook("GearboxFramework.PopulationOpportunity:OnToggle", Type.POST)
 def on_den_toggled(
     caller: UObject,
@@ -529,10 +502,9 @@ def on_den_toggled(
     _ret: object,
     _func: BoundFunction,
 ) -> None:
-    # Runs before the den is enabled, so the first dummy is already the selected one,
-    # and after it, as the side dummies are only spawned with the den enabled.
+    # The game enables the original dummy, so the side dummies can be spawned.
     if caller._path_name() in DEN_PATHS:
-        update_dummy(option_dummy.value, "den toggled")
+        update_dummies("den toggled")
 
 
 @hook("WillowGame.WillowPlayerController:UpdateMissionStatus", Type.POST)
@@ -549,7 +521,7 @@ def on_mission_status_changed(
         and params.Mission._path_name() == MISSION_PATH
         and caller == get_host_pc()
     ):
-        update_dummy(option_dummy.value, "mission completed", mission_completed=True)
+        update_dummies("mission completed", mission_completed=True)
 
 
 @hook("WillowGame.WillowHUD:CreateWeaponScopeMovie", Type.POST)
@@ -559,7 +531,7 @@ def on_map_ready(
     _ret: object,
     _func: BoundFunction,
 ) -> None:
-    update_dummy(option_dummy.value, "gameplay HUD initialized")
+    update_dummies("gameplay HUD initialized")
 
 
 @hook("WillowGame.WillowPlayerController:SaveGame", Type.POST)
@@ -569,34 +541,33 @@ def on_save_game(
     _ret: object,
     _func: BoundFunction,
 ) -> None:
-    update_dummy(option_dummy.value, "game saved")
+    update_dummies("game saved")
 
 
 # =====================================================
 # Mod lifecycle functions
 # =====================================================
 def on_enable() -> None:
-    global _is_enabled, _last_error
+    global _is_enabled, _is_returning, _last_error
 
     _is_enabled = True
     _last_error = None
-    update_dummy(option_dummy.value, "mod enabled")
+    if _is_returning and _return_elapsed == 0:
+        # Disabled and enabled again in the menu, so nothing has moved yet.
+        _is_returning = False
+    update_dummies("mod enabled")
 
 
 def on_disable() -> None:
-    global _is_enabled, _last_error
+    global _is_enabled, _is_returning, _last_error, _return_elapsed
 
-    update_dummy(FLESH, "mod disabled")
     _is_enabled = False
     _last_error = None
-    if _pending_selection is not None:
-        # The definitions are restored when the dummy finishes returning.
-        return
-
-    try:
-        restore_mission_dummies()
-    except Exception as exc:  # noqa: BLE001
-        report_error(f"Definition restoration failed: {exc}")
+    if not _is_returning:
+        _is_returning = True
+        _return_elapsed = 0.0
+    # The definitions are restored when the side dummies are removed.
+    start_updates()
 
 
 # =====================================================
@@ -605,7 +576,7 @@ def on_disable() -> None:
 mod = build_mod(
     on_enable=on_enable,
     on_disable=on_disable,
-    options=[option_dummy, option_debug],
+    options=[option_debug],
     hooks=[
         on_map_loaded,
         on_den_toggled,
