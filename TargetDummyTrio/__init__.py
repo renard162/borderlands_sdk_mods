@@ -1,7 +1,14 @@
 from dataclasses import dataclass
 
 from mods_base import BoolOption, build_mod, get_pc, hook
-from unrealsdk import find_all, find_class, find_object, logging, make_struct
+from unrealsdk import (
+    construct_object,
+    find_all,
+    find_class,
+    find_object,
+    logging,
+    make_struct,
+)
 from unrealsdk.hooks import Type
 from unrealsdk.unreal import BoundFunction, UObject, WeakPointer, WrappedStruct
 
@@ -28,6 +35,10 @@ SHIELD_MULTIPLIER_PATH = (
 # 32-bit float precision, and the game shows no damage numbers.
 SHIELD_MULTIPLIER = 1000.0
 
+EXPERIENCE_MULTIPLIER_PATH = (
+    "GD_Balance_Experience.Attributes.Attribute_ExperienceMultiplier"
+)
+
 
 @dataclass(frozen=True)
 class DummyType:
@@ -38,6 +49,8 @@ class DummyType:
     has_shield: bool = False
     # Original multiplier of the fire damage, for dummies that have one.
     fire_multiplier: float | None = None
+    # Replaces the health of the permanent dummy, for a dummy that can be killed.
+    health_multiplier: float | None = None
 
 
 # The original permanent dummy, which is not changed. The others copy its behavior.
@@ -66,9 +79,21 @@ MISSION_DUMMIES = {
         ),
         has_shield=True,
     ),
+    "Kill": DummyType(
+        population_path="GD_Population_Psycho.Population.PopDef_TargetDummy",
+        balance_path="GD_Population_Psycho.Balance.PawnBalance_TargetDummy",
+        class_path="GD_TargetDummy.Character.CharClass_TargetDummy",
+        behavior_path=(
+            "GD_TargetDummy.Character.CharClass_TargetDummy:BehaviorProviderDefinition_5"
+        ),
+        health_multiplier=0.1,
+    ),
 }
+# Dummy that dies and is replaced, and the key of its body in the side actors.
+KILL_DUMMY = "Kill"
+KILL_DUMMY_BODY = "Kill body"
 # Distance from the lane of the rail to the center of each side lane.
-SIDE_LANE_OFFSETS = {"Armor": -336.0, "Shield": 368.0}
+SIDE_LANE_OFFSETS = {"Armor": -336.0, "Shield": 368.0, KILL_DUMMY: 712.0}
 # Distance that the rail moves its dummy towards the player.
 RAIL_LENGTH = 664.0
 # Time for the game to remove the side dummies.
@@ -91,6 +116,7 @@ _is_removing = False
 _removal_elapsed = 0.0
 _last_game_time: float | None = None
 _side_actors: dict[str, WeakPointer] = {}
+_mortal_behavior = WeakPointer()
 
 
 # =====================================================
@@ -157,6 +183,8 @@ def set_permanent_behavior(dummy: DummyType, enabled: bool) -> None:
     # The mission behaviors kill the dummy or move it when it is damaged.
     behavior_path = FLESH_BEHAVIOR_PATH if enabled else dummy.behavior_path
     behavior = find_object("BehaviorProviderDefinition", behavior_path)
+    if enabled and dummy.health_multiplier is not None:
+        behavior = get_mortal_behavior(behavior)
 
     # The health multiplier is the only attribute here. Mission dummies have none.
     attributes = []
@@ -177,6 +205,44 @@ def set_permanent_behavior(dummy: DummyType, enabled: bool) -> None:
         values[-1].Attribute = shield_multiplier
         values[-1].BaseValue.BaseValueConstant = SHIELD_MULTIPLIER
         values[-1].BaseValue.BaseValueScaleConstant = 1.0
+
+    if enabled and dummy.health_multiplier is not None:
+        values = balance.PlayThroughs[0].AttributeStartingValues
+        values[0].BaseValue.BaseValueConstant = dummy.health_multiplier
+        values[0].BaseValue.BaseValueScaleConstant = 1.0
+        # A dummy that is always replaced would be an endless source of experience.
+        values.append(attributes[0])
+        values[-1].Attribute = find_object(
+            "AttributeDefinition", EXPERIENCE_MULTIPLIER_PATH
+        )
+        values[-1].BaseValue.BaseValueConstant = 0.0
+        values[-1].BaseValue.BaseValueScaleConstant = 1.0
+
+
+def get_mortal_behavior(source: UObject) -> UObject:
+    """Copy the permanent behavior without the healing, for a dummy that can die."""
+    global _mortal_behavior
+
+    behavior = _mortal_behavior()
+    # Ignore a copy from a previous map that is still in memory.
+    if behavior is not None and behavior.Outer == source.Outer:
+        return behavior
+
+    behavior = construct_object(source.Class, source.Outer, template_obj=source)
+    for sequence in behavior.BehaviorSequences:
+        for event in sequence.EventData2:
+            # The filtered damage event restores all the health on every hit. The other
+            # one, without a filter, only plays the pain dialog.
+            user_data = event.UserData
+            if (
+                user_data.EventName == "OnTakeDamage"
+                and user_data.FilterObject is not None
+            ):
+                event.OutputLinks.ArrayIndexAndLength = 0
+                debug_log("Healing removed from the behavior of the Kill dummy.")
+
+    _mortal_behavior = WeakPointer(behavior)
+    return behavior
 
 
 def set_fire_multiplier(ai_class: UObject, value: float | None) -> None:
@@ -255,7 +321,13 @@ def spawn_side_dummies(pc: UObject, den: UObject) -> None:
         # The map is still loading. Another hook runs when it is ready.
         return
 
-    remove_duplicates(pc)
+    body = get_side_actor(KILL_DUMMY_BODY)
+    if body is None:
+        remove_duplicates(pc)
+    else:
+        # The search for duplicates is slow, so it is not done on every kill.
+        expire_actor(body)
+        del _side_actors[KILL_DUMMY_BODY]
 
     point = den.SpawnPoints[0]
     for name, offset in SIDE_LANE_OFFSETS.items():
@@ -547,6 +619,22 @@ def on_mission_status_changed(
         update_dummies("mission completed", mission_completed=True)
 
 
+@hook("WillowGame.WillowAIPawn:Died", Type.POST)
+def on_enemy_died(
+    caller: UObject,
+    _params: WrappedStruct,
+    _ret: object,
+    _func: BoundFunction,
+) -> None:
+    # This runs for all enemies of the game, so leave as soon as possible.
+    if KILL_DUMMY not in _side_actors or caller != get_side_actor(KILL_DUMMY):
+        return
+
+    # The replacement waits for the next updates, so the game can finish the kill.
+    _side_actors[KILL_DUMMY_BODY] = _side_actors.pop(KILL_DUMMY)
+    update_dummies("dummy killed")
+
+
 @hook("WillowGame.WillowHUD:CreateWeaponScopeMovie", Type.POST)
 def on_map_ready(
     _caller: UObject,
@@ -601,6 +689,7 @@ mod = build_mod(
         on_map_loaded,
         on_den_toggled,
         on_mission_status_changed,
+        on_enemy_died,
         on_map_ready,
         on_save_game,
     ],
