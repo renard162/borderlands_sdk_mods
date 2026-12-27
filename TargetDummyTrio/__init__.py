@@ -602,6 +602,27 @@ def on_map_loaded(
         report_error(f"Definition restoration failed: {exc}")
 
 
+@hook("WillowGame.WillowGameInfo:PostCommitMapChange", Type.POST)
+def on_map_changed(
+    _caller: UObject,
+    _params: WrappedStruct,
+    _ret: object,
+    _func: BoundFunction,
+) -> None:
+    # Traveling keeps the same world, so the side actors are not removed with the map.
+    stop_updates()
+    try:
+        for name in _side_actors:
+            actor = get_side_actor(name)
+            if actor is not None:
+                expire_actor(actor)
+        debug_log("Map changed, side actors removed.")
+        _side_actors.clear()
+        restore_mission_dummies()
+    except Exception as exc:  # noqa: BLE001
+        report_error(f"Map change cleanup failed: {exc}")
+
+
 @hook("GearboxFramework.PopulationOpportunity:OnToggle", Type.POST)
 def on_den_toggled(
     caller: UObject,
@@ -699,6 +720,7 @@ mod = build_mod(
     options=[option_debug],
     hooks=[
         on_map_loaded,
+        on_map_changed,
         on_den_toggled,
         on_mission_status_changed,
         on_enemy_died,

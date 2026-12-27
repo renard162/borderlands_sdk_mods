@@ -34,6 +34,8 @@ Disabling the mod removes the Armor, Shield and Kill dummies as soon as the menu
 
 # Changelog
 
+- 1.1.2:
+    - Fixed the platforms of the target dummies remaining in the next map after leaving Sanctuary
 - 1.1.1:
     - Fixed Marcus playing a line from the Slag Weapons mission when the Kill dummy dies
 - 1.1.0:
