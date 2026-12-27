@@ -92,6 +92,14 @@ MISSION_DUMMIES = {
 # Dummy that dies and is replaced, and the key of its body in the side actors.
 KILL_DUMMY = "Kill"
 KILL_DUMMY_BODY = "Kill body"
+# Event sent to the map when the dummy dies. In the mission, it plays a line of Marcus
+# and resets the rail. No map has an event with the replacement name.
+KILL_EVENT_PATH = (
+    "GD_TargetDummy.Death.BodyDeath_TargetDummy"
+    ":BehaviorProviderDefinition_6.Behavior_RemoteEvent_61"
+)
+KILL_EVENT_NAME = "RocksPaper_TargetKilled_Reset"
+KILL_EVENT_REPLACEMENT = "TargetDummyTrio_KillDummyDied"
 # Distance from the lane of the rail to the center of each side lane.
 SIDE_LANE_OFFSETS = {"Armor": -336.0, "Shield": 368.0, KILL_DUMMY: 712.0}
 # Distance that the rail moves its dummy towards the player.
@@ -205,6 +213,10 @@ def set_permanent_behavior(dummy: DummyType, enabled: bool) -> None:
         values[-1].Attribute = shield_multiplier
         values[-1].BaseValue.BaseValueConstant = SHIELD_MULTIPLIER
         values[-1].BaseValue.BaseValueScaleConstant = 1.0
+
+    if dummy.health_multiplier is not None:
+        kill_event = find_object("Behavior_RemoteEvent", KILL_EVENT_PATH)
+        kill_event.EventName = KILL_EVENT_REPLACEMENT if enabled else KILL_EVENT_NAME
 
     if enabled and dummy.health_multiplier is not None:
         values = balance.PlayThroughs[0].AttributeStartingValues

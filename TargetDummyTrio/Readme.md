@@ -34,6 +34,8 @@ Disabling the mod removes the Armor, Shield and Kill dummies as soon as the menu
 
 # Changelog
 
+- 1.1.1:
+    - Fixed Marcus playing a line from the Slag Weapons mission when the Kill dummy dies
 - 1.1.0:
     - Added the Kill dummy, in the remaining lane: a flesh target that dies easily and is replaced right away, to test kill skills
     - The Kill dummy gives no experience
