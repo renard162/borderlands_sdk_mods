@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 
 from mods_base import BoolOption, build_mod, get_pc, hook
-from unrealsdk import find_class, find_object, logging, make_struct
+from unrealsdk import find_all, find_class, find_object, logging, make_struct
 from unrealsdk.hooks import Type
 from unrealsdk.unreal import BoundFunction, UObject, WeakPointer, WrappedStruct
 
@@ -255,6 +255,8 @@ def spawn_side_dummies(pc: UObject, den: UObject) -> None:
         # The map is still loading. Another hook runs when it is ready.
         return
 
+    remove_duplicates(pc)
+
     point = den.SpawnPoints[0]
     for name, offset in SIDE_LANE_OFFSETS.items():
         if get_side_actor(name) is not None:
@@ -274,6 +276,7 @@ def spawn_side_dummies(pc: UObject, den: UObject) -> None:
             continue
 
         _side_actors[name] = WeakPointer(actor)
+        disable_actor_saving(pc, actor)
         debug_log(f"Side dummy spawned: {name}; level: {actor.GetExpLevel()}.")
 
     spawn_side_platforms(den)
@@ -308,6 +311,37 @@ def spawn_dummy(
         )
     finally:
         balance.DefaultExpLevel.BaseValueAttribute = original_level
+
+
+def disable_actor_saving(pc: UObject, actor: UObject) -> None:
+    """Prevent the game from bringing the dummy back when the map is loaded again."""
+    master = pc.GetWillowGlobals().GetPopulationMaster()
+    for tracker in master.OpportunityList:
+        for spawned in tracker.SpawnedActors:
+            if spawned.SpawnedActor == actor:
+                debug_log(f"Actor saving disabled; previous value: {spawned.bCanSave}.")
+                spawned.bCanSave = False
+
+
+def remove_duplicates(pc: UObject) -> None:
+    """Remove side dummies that were not spawned by the mod in this visit to the map."""
+    balance_paths = [dummy.balance_path for dummy in MISSION_DUMMIES.values()]
+    side_actors = [get_side_actor(name) for name in SIDE_LANE_OFFSETS]
+    for pawn in find_all("WillowAIPawn", exact=False):
+        if pawn.WorldInfo != pc.WorldInfo or pawn.bDeleteMe or pawn in side_actors:
+            continue
+
+        balance = pawn.BalanceDefinitionState.BalanceDefinition
+        if balance is not None and balance._path_name() in balance_paths:
+            expire_actor(pawn)
+            debug_log(f"Duplicated dummy removed: {balance.Name}.")
+
+
+def expire_actor(actor: UObject) -> None:
+    actor.SetHidden(True)
+    actor.SetCollision(False, False)
+    # The game refuses Destroy for these actors, but removes the expired ones.
+    actor.LifeSpan = 0.001
 
 
 def spawn_side_platforms(den: UObject) -> None:
@@ -390,10 +424,7 @@ def update_removal(delta_time: float) -> bool:
 
     if _removal_elapsed == 0:
         for actor in actors:
-            actor.SetHidden(True)
-            actor.SetCollision(False, False)
-            # The game refuses Destroy for these actors, but removes the expired ones.
-            actor.LifeSpan = 0.001
+            expire_actor(actor)
 
     _removal_elapsed += delta_time
     if _removal_elapsed < REMOVAL_TIMEOUT_SECONDS:

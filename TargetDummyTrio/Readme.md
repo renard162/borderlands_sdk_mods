@@ -30,6 +30,8 @@ Disabling the mod removes the Armor and Shield dummies as soon as the menu is cl
 
 # Changelog
 
+- 1.0.1:
+    - Fixed duplicated Armor and Shield dummies, with very little health, when returning to Sanctuary
 - 1.0.0:
     - Initial release
     - Flesh, Armor and Shield target dummies always available, one in each lane
