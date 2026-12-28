@@ -10,7 +10,7 @@ Requires the Willow2 Mod Manager. Install the mod in `sdk_mods`, restart the gam
 
 ## Options
 
-- **Better Item of the Day**: the vending machine Item of the Day is always Rare or better, with a much higher chance of Very Rare and Legendary items.
+- **Better Item of the Day**: the vending machine Item of the Day is Rare or better once your level allows it, with a much higher chance of Very Rare and Legendary items.
 
 - **Loot Explosions**: turns every boss loot explosion on or off at once. A loot explosion is a burst of Rare weapons and E-techs that can also include Legendary and Pearlescent weapons, inspired by the lootsplosion from Mr. Torgue's vault.
 
@@ -32,6 +32,8 @@ The Torgue vault lootsplosion is always improved while the mod is enabled, both 
 
 # Changelog
 
+- 1.1.2:
+    - Fixed the Item of the Day being sold out at low levels
 - 1.1.1:
     - Boss loot explosions for Terramorphous, Pyro Pete, Voracidous, the Invincible Son of Crawmerax and Jackenstein
     - Bigger loot explosion for Dexiduous

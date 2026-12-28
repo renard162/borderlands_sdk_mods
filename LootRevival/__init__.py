@@ -226,8 +226,9 @@ _lootsploder_original_pools: dict[str, list[WrappedStruct]] = {}
 # Item of the Day constants and global variables
 # =====================================================
 # Rarity weights of the improved Item of the Day
+# Uncommon keeps a tiny weight because Rare and better pools unlock at higher game stages
 ITEM_OF_THE_DAY_WEIGHTS = {
-    "GD_ItemPools_Shop.Misc.Att_IOTD_Weighting_03_Uncommon": 0.0,
+    "GD_ItemPools_Shop.Misc.Att_IOTD_Weighting_03_Uncommon": 0.0001,
     "GD_ItemPools_Shop.Misc.Att_IOTD_Weighting_04_Rare": 0.62,
     "GD_ItemPools_Shop.Misc.Att_IOTD_Weighting_05_VeryRare": 0.35,
     "GD_ItemPools_Shop.Misc.Att_IOTD_Weighting_06_Legendary": 0.03,
@@ -243,8 +244,8 @@ _item_of_the_day_original_weights: dict[str, float] = {}
     identifier="Better Item of the Day",
     value=True,
     description=(
-        "Makes the vending machine Item of the Day always Rare or better, "
-        "with a higher chance of Very Rare and Legendary items."
+        "Makes the vending machine Item of the Day Rare or better once your level "
+        "allows it, with a higher chance of Very Rare and Legendary items."
     ),
 ).set_on_change()
 def option_better_item_of_the_day(_opt: BoolOption, new_value: bool) -> None:
