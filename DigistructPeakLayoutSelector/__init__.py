@@ -1,4 +1,4 @@
-from mods_base import DropdownOption, build_mod, get_pc, hook
+from mods_base import DropdownOption, HiddenOption, build_mod, get_pc, hook
 from ui_utils import TrainingBox
 from unrealsdk import find_object, logging
 from unrealsdk.hooks import Type
@@ -15,7 +15,10 @@ MISSION_PATHS = (
     "GD_Lobelia_TestingZone.M_TestingZone",
     "GD_Lobelia_TestingZone.M_TestingZoneRepeatable",
 )
+MISSION_STATUS_COMPLETE = 4
 INACTIVE_MISSION_STATUSES = frozenset({0, 4, 5})
+
+PROGRESSIVE_LAYOUT = "Progressive"
 
 LAYOUT_VALUES = {
     "OP 0 (Short)": 72.0,
@@ -29,17 +32,22 @@ LAYOUT_VALUES = {
     "OP 8-10 (Complete)": 80.0,
 }
 
+# The layout only changes without an active mission, so the last applied one tells
+# how the current run started, even if the option is changed during the mission.
+_is_progressive_run = False
+
 
 # =====================================================
 # Options
 # =====================================================
 @DropdownOption(
     identifier="Peak Layout",
-    value=list(LAYOUT_VALUES)[-1],
-    choices=list(LAYOUT_VALUES),
+    value=PROGRESSIVE_LAYOUT,
+    choices=[PROGRESSIVE_LAYOUT, *LAYOUT_VALUES],
     description=(
-        "Selects the Digistruct Peak course independently of the actual OP level. "
-        "Changes made during an active mission take effect on the next save."
+        "Progressive starts at OP 0 and advances one layout per completed run. "
+        "Runs on a selected layout do not count. "
+        "Changes apply after the active mission ends."
     ),
 ).set_on_change()
 def option_layout(_opt: DropdownOption, new_value: str) -> None:
@@ -51,11 +59,19 @@ def option_layout(_opt: DropdownOption, new_value: str) -> None:
         )
 
 
+# Completed progressive runs, as {save file name: {playthrough: layout index}}.
+option_progressive_progress: HiddenOption[dict[str, dict[str, int]]] = HiddenOption(
+    "progressive_progress", {}
+)
+
+
 # =====================================================
 # Mission status functions
 # =====================================================
 def update_layout(layout: str) -> bool:
     """Return True if an existing layout cannot be changed, False otherwise."""
+    global _is_progressive_run
+
     try:
         obj = find_object("SeqVar_Float", CURRENT_GAME_LEVEL_PATH)
     except ValueError:
@@ -81,10 +97,14 @@ def update_layout(layout: str) -> bool:
 
         if not all(path in statuses for path in MISSION_PATHS):
             return True
-        if not all(statuses[path] in INACTIVE_MISSION_STATUSES for path in MISSION_PATHS):
+        if not all(
+            statuses[path] in INACTIVE_MISSION_STATUSES for path in MISSION_PATHS
+        ):
             return True
 
-        apply_layout(obj, layout)
+        is_progressive = layout == PROGRESSIVE_LAYOUT
+        apply_layout(obj, get_progressive_layout() if is_progressive else layout)
+        _is_progressive_run = is_progressive
     except Exception as exc:  # noqa: BLE001
         logging.warning(f"[{MOD_NAME}] Layout update failed: {exc}")
         return True
@@ -100,6 +120,44 @@ def apply_layout(obj: UObject, layout: str) -> None:
     obj.FloatValue = LAYOUT_VALUES[layout]
 
 
+# =====================================================
+# Progressive layout functions
+# =====================================================
+def get_progress_key() -> tuple[str, str]:
+    """Return the save file name and the playthrough of the current character."""
+    pc = get_pc()
+    save_file = pc.GetWillowGlobals().GetWillowSaveGameManager().LastLoadedFilePath
+    if not save_file:
+        raise RuntimeError("the current save file is unknown")
+    # The settings are stored as JSON, which only supports string keys.
+    return save_file, str(int(pc.GetCurrentPlaythrough()))
+
+
+def get_progressive_index(save_file: str, playthrough: str) -> int:
+    index = option_progressive_progress.value.get(save_file, {}).get(playthrough, 0)
+    return min(index, len(LAYOUT_VALUES) - 1)
+
+
+def get_progressive_layout() -> str:
+    return list(LAYOUT_VALUES)[get_progressive_index(*get_progress_key())]
+
+
+def advance_progressive_layout() -> None:
+    """Unlock the next layout for the current character and playthrough."""
+    save_file, playthrough = get_progress_key()
+    index = get_progressive_index(save_file, playthrough)
+    if index >= len(LAYOUT_VALUES) - 1:
+        return
+
+    progress = dict(option_progressive_progress.value)
+    progress[save_file] = {**progress.get(save_file, {}), playthrough: index + 1}
+    option_progressive_progress.value = progress
+    option_progressive_progress.save()
+
+
+# =====================================================
+# Interface functions
+# =====================================================
 def show_warning(message: str) -> None:
     """Display a native dialog; fall back to the SDK log if no UI is available."""
     try:
@@ -122,6 +180,38 @@ def on_session_or_save(
     update_layout(option_layout.value)
 
 
+@hook("WillowGame.WillowPlayerController:UpdateMissionStatus", Type.POST)
+def on_mission_status_changed(
+    caller: UObject,
+    params: WrappedStruct,
+    _ret: object,
+    _func: BoundFunction,
+) -> None:
+    global _is_progressive_run
+
+    # The first mission stays complete forever, so only a mission in progress that
+    # becomes complete is a finished run, not a status restored from the save.
+    if (
+        not _is_progressive_run
+        or int(params.NewMissionStatus) != MISSION_STATUS_COMPLETE
+        or int(params.OldStatus) in INACTIVE_MISSION_STATUSES
+        or params.Mission is None
+        or params.Mission._path_name() not in MISSION_PATHS
+        or caller != get_pc()
+    ):
+        return
+
+    # Count each run only once.
+    _is_progressive_run = False
+    try:
+        advance_progressive_layout()
+    except Exception as exc:  # noqa: BLE001
+        logging.warning(f"[{MOD_NAME}] Progressive layout update failed: {exc}")
+
+    # The mission may be accepted again before the next save.
+    update_layout(option_layout.value)
+
+
 def on_enable() -> None:
     update_layout(option_layout.value)
 
@@ -139,6 +229,6 @@ def on_disable() -> None:
 mod = build_mod(
     on_enable=on_enable,
     on_disable=on_disable,
-    options=[option_layout],
-    hooks=[on_session_or_save],
+    options=[option_layout, option_progressive_progress],
+    hooks=[on_session_or_save, on_mission_status_changed],
 )

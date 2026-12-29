@@ -5,6 +5,8 @@ Allows players to select the Digistruct Peak layout independently of their actua
 
 All nine distinct vanilla layouts, ranging from OP 0 to OP 8-10, can be selected through the in-game mod options menu.
 
+The default Progressive option turns the Peak into a progression: every character starts at the OP 0 layout and moves to the next one with each completed run, with separate progress for each playthrough. Runs on a manually selected layout do not change this progress.
+
 The selected layout determines the course length, enemy composition, encounter progression, and boss availability without modifying enemy level scaling, equipment levels, or the player's actual Overpower Level.
 
 This allows players to experience the complete Digistruct Peak challenge and fight its final boss, OMGWTH (also known as the Binary Boss), even in Normal Vault Hunter Mode (NVHM), without having to unlock or progress through the Overpower Levels.
