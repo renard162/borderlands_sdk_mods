@@ -1,4 +1,11 @@
-from mods_base import DropdownOption, HiddenOption, build_mod, get_pc, hook
+from mods_base import (
+    BoolOption,
+    DropdownOption,
+    HiddenOption,
+    build_mod,
+    get_pc,
+    hook,
+)
 from ui_utils import TrainingBox
 from unrealsdk import find_object, logging
 from unrealsdk.hooks import Type
@@ -17,6 +24,14 @@ MISSION_PATHS = (
 )
 MISSION_STATUS_COMPLETE = 4
 INACTIVE_MISSION_STATUSES = frozenset({0, 4, 5})
+MISSION_STATUS_NAMES = (
+    "Not Started",
+    "Active",
+    "Required Objectives Complete",
+    "Ready To Turn In",
+    "Complete",
+    "Failed",
+)
 
 PROGRESSIVE_LAYOUT = "Progressive"
 
@@ -35,6 +50,11 @@ LAYOUT_VALUES = {
 # The layout only changes without an active mission, so the last applied one tells
 # how the current run started, even if the option is changed during the mission.
 _is_progressive_run = False
+
+# Path of the Digistruct Peak mission in progress, if any.
+_mission_in_progress: str | None = None
+
+_last_layout_status = ""
 
 
 # =====================================================
@@ -64,6 +84,29 @@ option_progressive_progress: HiddenOption[dict[str, dict[str, int]]] = HiddenOpt
     "progressive_progress", {}
 )
 
+option_debug = BoolOption(
+    identifier="Debug Logging",
+    value=False,
+    description="Logs layout, mission and Progressive changes to the SDK log.",
+)
+
+
+# =====================================================
+# Logging functions
+# =====================================================
+def debug_log(message: str) -> None:
+    if option_debug.value:
+        logging.info(f"[{MOD_NAME}] {message}")
+
+
+def debug_layout(message: str) -> None:
+    """Log changes in the layout status without repeating them on every save."""
+    global _last_layout_status
+
+    if option_debug.value and message != _last_layout_status:
+        debug_log(message)
+        _last_layout_status = message
+
 
 # =====================================================
 # Mission status functions
@@ -76,6 +119,7 @@ def update_layout(layout: str) -> bool:
         obj = find_object("SeqVar_Float", CURRENT_GAME_LEVEL_PATH)
     except ValueError:
         # The Kismet object is not loaded outside Digistruct Peak.
+        debug_layout("Digistruct Peak is not loaded, nothing to apply.")
         return False
     except Exception as exc:  # noqa: BLE001
         logging.warning(f"[{MOD_NAME}] Object lookup failed: {exc}")
@@ -96,15 +140,19 @@ def update_layout(layout: str) -> bool:
                 statuses[path] = int(mission.Status)
 
         if not all(path in statuses for path in MISSION_PATHS):
+            debug_layout(f"Layout not applied, mission not found: {statuses}.")
             return True
         if not all(
             statuses[path] in INACTIVE_MISSION_STATUSES for path in MISSION_PATHS
         ):
+            debug_layout(f"Layout not applied, mission in progress: {statuses}.")
             return True
 
         is_progressive = layout == PROGRESSIVE_LAYOUT
-        apply_layout(obj, get_progressive_layout() if is_progressive else layout)
+        applied_layout = get_progressive_layout() if is_progressive else layout
+        apply_layout(obj, applied_layout)
         _is_progressive_run = is_progressive
+        debug_layout(f"Layout applied: {applied_layout}; option: {layout}.")
     except Exception as exc:  # noqa: BLE001
         logging.warning(f"[{MOD_NAME}] Layout update failed: {exc}")
         return True
@@ -147,12 +195,17 @@ def advance_progressive_layout() -> None:
     save_file, playthrough = get_progress_key()
     index = get_progressive_index(save_file, playthrough)
     if index >= len(LAYOUT_VALUES) - 1:
+        debug_log(f"Already at the last layout; save: {save_file}.")
         return
 
     progress = dict(option_progressive_progress.value)
     progress[save_file] = {**progress.get(save_file, {}), playthrough: index + 1}
     option_progressive_progress.value = progress
     option_progressive_progress.save()
+    debug_log(
+        f"Progressive advanced to {get_progressive_layout()}; "
+        f"save: {save_file}; playthrough: {playthrough}."
+    )
 
 
 # =====================================================
@@ -187,18 +240,30 @@ def on_mission_status_changed(
     _ret: object,
     _func: BoundFunction,
 ) -> None:
-    global _is_progressive_run
+    global _is_progressive_run, _mission_in_progress
+
+    if params.Mission is None or caller != get_pc():
+        return
+    mission = params.Mission._path_name()
+    if mission not in MISSION_PATHS:
+        return
+
+    status = int(params.NewMissionStatus)
+    debug_log(f"Mission status: {mission}; {MISSION_STATUS_NAMES[status]}.")
+    if status not in INACTIVE_MISSION_STATUSES:
+        _mission_in_progress = mission
+        return
 
     # The first mission stays complete forever, so only a mission in progress that
     # becomes complete is a finished run, not a status restored from the save.
-    if (
-        not _is_progressive_run
-        or int(params.NewMissionStatus) != MISSION_STATUS_COMPLETE
-        or int(params.OldStatus) in INACTIVE_MISSION_STATUSES
-        or params.Mission is None
-        or params.Mission._path_name() not in MISSION_PATHS
-        or caller != get_pc()
-    ):
+    is_finished = status == MISSION_STATUS_COMPLETE and mission == _mission_in_progress
+    if mission == _mission_in_progress:
+        _mission_in_progress = None
+    if not is_finished or not _is_progressive_run:
+        debug_log(
+            f"Run not counted; finished: {is_finished}; "
+            f"started as Progressive: {_is_progressive_run}."
+        )
         return
 
     # Count each run only once.
@@ -229,6 +294,6 @@ def on_disable() -> None:
 mod = build_mod(
     on_enable=on_enable,
     on_disable=on_disable,
-    options=[option_layout, option_progressive_progress],
+    options=[option_layout, option_progressive_progress, option_debug],
     hooks=[on_session_or_save, on_mission_status_changed],
 )
