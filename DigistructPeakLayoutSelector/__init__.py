@@ -79,7 +79,7 @@ def option_layout(_opt: DropdownOption, new_value: str) -> None:
         )
 
 
-# Completed progressive runs, as {save file name: {playthrough: layout index}}.
+# Completed progressive runs, as {save GUID: {playthrough: layout index}}.
 option_progressive_progress: HiddenOption[dict[str, dict[str, int]]] = HiddenOption(
     "progressive_progress", {}
 )
@@ -171,18 +171,26 @@ def apply_layout(obj: UObject, layout: str) -> None:
 # =====================================================
 # Progressive layout functions
 # =====================================================
+def get_save_file() -> str:
+    save_manager = get_pc().GetWillowGlobals().GetWillowSaveGameManager()
+    return save_manager.LastLoadedFilePath
+
+
 def get_progress_key() -> tuple[str, str]:
-    """Return the save file name and the playthrough of the current character."""
+    """Return the save GUID and the playthrough of the current character."""
     pc = get_pc()
-    save_file = pc.GetWillowGlobals().GetWillowSaveGameManager().LastLoadedFilePath
-    if not save_file:
-        raise RuntimeError("the current save file is unknown")
+    # A new character may reuse the file name of a deleted one, but never its GUID.
+    guid = pc.GetCachedSaveGame().SaveGuid
+    parts = (guid.A, guid.B, guid.C, guid.D)
+    if not any(parts):
+        raise RuntimeError("the current character has no save GUID")
     # The settings are stored as JSON, which only supports string keys.
-    return save_file, str(int(pc.GetCurrentPlaythrough()))
+    save_guid = "".join(f"{part & 0xFFFFFFFF:08X}" for part in parts)
+    return save_guid, str(int(pc.GetCurrentPlaythrough()))
 
 
-def get_progressive_index(save_file: str, playthrough: str) -> int:
-    index = option_progressive_progress.value.get(save_file, {}).get(playthrough, 0)
+def get_progressive_index(save_guid: str, playthrough: str) -> int:
+    index = option_progressive_progress.value.get(save_guid, {}).get(playthrough, 0)
     return min(index, len(LAYOUT_VALUES) - 1)
 
 
@@ -192,19 +200,19 @@ def get_progressive_layout() -> str:
 
 def advance_progressive_layout() -> None:
     """Unlock the next layout for the current character and playthrough."""
-    save_file, playthrough = get_progress_key()
-    index = get_progressive_index(save_file, playthrough)
+    save_guid, playthrough = get_progress_key()
+    index = get_progressive_index(save_guid, playthrough)
     if index >= len(LAYOUT_VALUES) - 1:
-        debug_log(f"Already at the last layout; save: {save_file}.")
+        debug_log(f"Already at the last layout; save: {get_save_file()}.")
         return
 
     progress = dict(option_progressive_progress.value)
-    progress[save_file] = {**progress.get(save_file, {}), playthrough: index + 1}
+    progress[save_guid] = {**progress.get(save_guid, {}), playthrough: index + 1}
     option_progressive_progress.value = progress
     option_progressive_progress.save()
     debug_log(
         f"Progressive advanced to {get_progressive_layout()}; "
-        f"save: {save_file}; playthrough: {playthrough}."
+        f"save: {get_save_file()}; playthrough: {playthrough}."
     )
 
 
