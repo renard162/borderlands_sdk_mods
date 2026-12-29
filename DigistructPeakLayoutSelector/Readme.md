@@ -5,16 +5,28 @@ Selects the course used by Digistruct Peak independently of the actual OP level.
 - **Progressive**: every character starts at the OP 0 layout course and moves to the next layout each time the Digistruct Peak mission is completed, up to the OP 8–10 layout complete course, where it stays. Each playthrough (Normal, True Vault Hunter and Ultimate Vault Hunter) has its own progress. Failed runs, by dying or leaving the game, do not count.
 - **OP 0 to OP 8–10**: always uses the selected course. These runs do not advance Progressive, which keeps its progress until it is selected again.
 
-**Debug Logging** logs the layout, mission and Progressive changes to the SDK log. Disabled by default.
+**Progressive Rewards** changes the reward of the repeatable mission according to the course played, with Progressive or a selected course. Enabled by default. Experience is kept, and money is replaced by Eridium or Seraph Crystals.
+
+| Course | Choose one of two weapons | Normal | True Vault Hunter | Ultimate Vault Hunter |
+|---|---|---|---|---|
+| OP 0 to OP 2 | Purple or E-tech | 8 to 24 Eridium | 16 to 48 Eridium | 2 to 6 Seraph Crystals |
+| OP 3 and OP 4 | Two legendaries | 32 to 40 Eridium | 64 to 80 Eridium | 8 to 10 Seraph Crystals |
+| OP 5 to OP 8–10 | Two pearlescents | 48 to 72 Eridium | 96 to 144 Eridium | 12 to 18 Seraph Crystals |
+
+The first Digistruct Peak mission keeps its original reward. Disable the option to restore the original reward of the repeatable mission.
+
+**Debug Logging** logs the layout, mission, reward and Progressive changes to the SDK log. Disabled by default.
 
 Requires the Willow2 Mod Manager with Mods Base 1.12 or later. Install the `.sdkmod` in `sdk_mods` and restart the game. Enable the mod and select the desired course in the mod menu.
 
 Changes made during an active Digistruct Peak mission are applied after the mission is completed or failed. To restore the original layout, disable the mod and quit and re-enter the game session.
 
-The mod does not directly modify enemy scaling, equipment levels, mission rewards or OP unlock logic. Multiplayer behavior and OP unlock side effects have not been validated.
+The mod does not directly modify enemy scaling, equipment levels or OP unlock logic. Multiplayer behavior and OP unlock side effects have not been validated.
 
 # Changelog
 
+- 1.2.0:
+    - Added the Progressive Rewards option, enabled by default, which improves the reward of the repeatable mission on higher courses
 - 1.1.0:
     - Added the Progressive option, now the default, which advances one course per completed run for each character and playthrough
     - The layout selected in a previous version is kept, so Progressive must be selected in the mod menu

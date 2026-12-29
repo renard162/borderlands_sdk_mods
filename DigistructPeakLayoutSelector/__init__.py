@@ -2,12 +2,13 @@ from mods_base import (
     BoolOption,
     DropdownOption,
     HiddenOption,
+    ObjectFlags,
     build_mod,
     get_pc,
     hook,
 )
 from ui_utils import TrainingBox
-from unrealsdk import find_object, logging
+from unrealsdk import construct_object, find_enum, find_object, logging, make_struct
 from unrealsdk.hooks import Type
 from unrealsdk.unreal import BoundFunction, UObject, WrappedStruct
 
@@ -18,9 +19,10 @@ MOD_NAME = "Digistruct Peak Layout Selector"
 CURRENT_GAME_LEVEL_PATH = (
     "TESTINGZONE_COMBAT.TheWorld:PersistentLevel.Main_Sequence.SeqVar_Float_0"
 )
+REPEATABLE_MISSION_PATH = "GD_Lobelia_TestingZone.M_TestingZoneRepeatable"
 MISSION_PATHS = (
     "GD_Lobelia_TestingZone.M_TestingZone",
-    "GD_Lobelia_TestingZone.M_TestingZoneRepeatable",
+    REPEATABLE_MISSION_PATH,
 )
 MISSION_STATUS_COMPLETE = 4
 INACTIVE_MISSION_STATUSES = frozenset({0, 4, 5})
@@ -47,6 +49,37 @@ LAYOUT_VALUES = {
     "OP 8-10 (Complete)": 80.0,
 }
 
+PURPLE_POOL_PATH = "GD_Itempools.WeaponPools.Pool_Weapons_All_05_VeryRare"
+ETECH_POOL_PATH = "GD_Itempools.WeaponPools.Pool_Weapons_All_05_VeryRare_Alien"
+# This pool also drops pearlescent weapons, so it is only used as a template.
+LEGENDARY_POOL_PATH = "GD_Itempools.WeaponPools.Pool_Weapons_All_06_Legendary"
+# Legendary weapons only, with the weights of the pool above.
+LEGENDARY_POOL_WEIGHTS = {
+    "GD_Itempools.WeaponPools.Pool_Weapons_Pistols_06_Legendary": 100.0,
+    "GD_Itempools.WeaponPools.Pool_Weapons_AssaultRifles_06_Legendary": 80.0,
+    "GD_Itempools.WeaponPools.Pool_Weapons_SMG_06_Legendary": 80.0,
+    "GD_Itempools.WeaponPools.Pool_Weapons_Shotguns_06_Legendary": 80.0,
+    "GD_Itempools.WeaponPools.Pool_Weapons_SniperRifles_06_Legendary": 55.0,
+    "GD_Itempools.WeaponPools.Pool_Weapons_Launchers_06_Legendary": 20.0,
+}
+# Every pearlescent weapon, but the pool is empty below level 62.
+PEARL_POOL_PATH = (
+    "GD_Lobelia_Itempools.WeaponPools.Pool_Lobelia_Pearlescent_Weapons_All"
+)
+
+# Currency and amount per layout of each playthrough; the last one is UVHM.
+CURRENCY_REWARDS = (
+    ("CURRENCY_Eridium", 8),
+    ("CURRENCY_Eridium", 16),
+    ("CURRENCY_SeraphCrystals", 2),
+)
+REWARD_VALUE_FIELDS = (
+    "BaseValueConstant",
+    "BaseValueAttribute",
+    "InitializationDefinition",
+    "BaseValueScaleConstant",
+)
+
 # The layout only changes without an active mission, so the last applied one tells
 # how the current run started, even if the option is changed during the mission.
 _is_progressive_run = False
@@ -55,6 +88,15 @@ _is_progressive_run = False
 _mission_in_progress: str | None = None
 
 _last_layout_status = ""
+_last_reward_status = ""
+
+_applied_layout: str | None = None
+
+# Reward of the repeatable mission before being changed, if it is changed.
+_original_reward: dict[str, object] | None = None
+
+# Pools created by the mod, as {source pool path: pool}.
+_custom_pools: dict[str, UObject] = {}
 
 
 # =====================================================
@@ -79,6 +121,25 @@ def option_layout(_opt: DropdownOption, new_value: str) -> None:
         )
 
 
+@BoolOption(
+    identifier="Progressive Rewards",
+    value=True,
+    description=(
+        "The repeatable mission offers better weapons, and more Eridium or Seraph "
+        "Crystals instead of money, on higher layouts. "
+        "Applies to Progressive and to selected layouts. "
+        "Changes apply after the active mission ends."
+    ),
+).set_on_change()
+def option_progressive_rewards(_opt: BoolOption, new_value: bool) -> None:
+    if update_layout(option_layout.value, new_value):
+        show_warning(
+            "The rewards cannot be changed right now. "
+            "If a Digistruct Peak mission is active, complete or fail it. "
+            "The change will be applied on the next save when possible."
+        )
+
+
 # Completed progressive runs, as {save GUID: {playthrough: layout index}}.
 option_progressive_progress: HiddenOption[dict[str, dict[str, int]]] = HiddenOption(
     "progressive_progress", {}
@@ -87,7 +148,7 @@ option_progressive_progress: HiddenOption[dict[str, dict[str, int]]] = HiddenOpt
 option_debug = BoolOption(
     identifier="Debug Logging",
     value=False,
-    description="Logs layout, mission and Progressive changes to the SDK log.",
+    description="Logs layout, mission, reward and Progressive changes to the SDK log.",
 )
 
 
@@ -108,12 +169,27 @@ def debug_layout(message: str) -> None:
         _last_layout_status = message
 
 
+def log_reward(message: str, is_error: bool = False) -> None:
+    """Log changes in the reward status without repeating them on every save."""
+    global _last_reward_status
+
+    if message == _last_reward_status:
+        return
+    if is_error:
+        logging.warning(f"[{MOD_NAME}] {message}")
+    elif option_debug.value:
+        debug_log(message)
+    else:
+        return
+    _last_reward_status = message
+
+
 # =====================================================
 # Mission status functions
 # =====================================================
-def update_layout(layout: str) -> bool:
+def update_layout(layout: str, has_rewards: bool | None = None) -> bool:
     """Return True if an existing layout cannot be changed, False otherwise."""
-    global _is_progressive_run
+    global _applied_layout, _is_progressive_run
 
     try:
         obj = find_object("SeqVar_Float", CURRENT_GAME_LEVEL_PATH)
@@ -152,7 +228,11 @@ def update_layout(layout: str) -> bool:
         applied_layout = get_progressive_layout() if is_progressive else layout
         apply_layout(obj, applied_layout)
         _is_progressive_run = is_progressive
+        _applied_layout = applied_layout
         debug_layout(f"Layout applied: {applied_layout}; option: {layout}.")
+        # Rerolls read the mission reward, so keep it until the last one is received.
+        if not is_reward_pending():
+            update_rewards(applied_layout, has_rewards)
     except Exception as exc:  # noqa: BLE001
         logging.warning(f"[{MOD_NAME}] Layout update failed: {exc}")
         return True
@@ -217,6 +297,154 @@ def advance_progressive_layout() -> None:
 
 
 # =====================================================
+# Progressive rewards functions
+# =====================================================
+def is_reward_pending() -> bool:
+    """Return True if the reward of the last repeatable run was not received yet."""
+    pc = get_pc()
+    playthrough = pc.MissionPlaythroughs[int(pc.GetCurrentPlaythrough())]
+    return any(
+        mission.bNeedsRewards
+        for mission in playthrough.MissionList
+        if mission.MissionDef is not None
+        and mission.MissionDef._path_name() == REPEATABLE_MISSION_PATH
+    )
+
+
+def create_pool(entries: list[WrappedStruct]) -> UObject:
+    """Create a weapon pool without a minimum level, kept loaded between maps."""
+    # The game crashes if an object is created without an outer package.
+    pool = construct_object(
+        "ItemPoolDefinition",
+        find_object("Package", "Transient"),
+        template_obj=find_object("ItemPoolDefinition", LEGENDARY_POOL_PATH),
+    )
+    pool.ObjectFlags |= ObjectFlags.KEEP_ALIVE
+    pool.MinGameStageRequirement = None
+    pool.BalancedItems = entries
+    return pool
+
+
+def get_legendary_pool() -> UObject:
+    if LEGENDARY_POOL_PATH not in _custom_pools:
+        entries = [
+            make_struct(
+                "BalancedInventoryData",
+                ItmPoolDefinition=find_object("ItemPoolDefinition", path),
+                Probability=make_struct(
+                    "AttributeInitializationData",
+                    BaseValueConstant=weight,
+                    BaseValueScaleConstant=1.0,
+                ),
+                bDropOnDeath=True,
+            )
+            for path, weight in LEGENDARY_POOL_WEIGHTS.items()
+        ]
+        _custom_pools[LEGENDARY_POOL_PATH] = create_pool(entries)
+    return _custom_pools[LEGENDARY_POOL_PATH]
+
+
+def get_pearl_pool() -> UObject:
+    if PEARL_POOL_PATH not in _custom_pools:
+        source = find_object("CrossDLCItemPoolDefinition", PEARL_POOL_PATH)
+        # Weapons of a DLC that is not installed have no definition.
+        entries = [
+            entry
+            for entry in source.BalancedItems
+            if entry.InvBalanceDefinition is not None
+        ]
+        if not entries:
+            raise RuntimeError("no pearlescent weapon is available")
+        _custom_pools[PEARL_POOL_PATH] = create_pool(entries)
+    return _custom_pools[PEARL_POOL_PATH]
+
+
+def get_reward_pools(layout: str) -> list[UObject]:
+    """Return one pool per reward choice; the game rolls each entry separately."""
+    if "(Short)" in layout:
+        return [
+            find_object("ItemPoolDefinition", PURPLE_POOL_PATH),
+            find_object("ItemPoolDefinition", ETECH_POOL_PATH),
+        ]
+    pool = get_legendary_pool() if "(Partial)" in layout else get_pearl_pool()
+    return [pool, pool]
+
+
+def set_reward_value(value: WrappedStruct, fields: tuple[object, ...]) -> None:
+    for name, field in zip(REWARD_VALUE_FIELDS, fields, strict=True):
+        setattr(value, name, field)
+
+
+def get_reward_value(value: WrappedStruct) -> tuple[object, ...]:
+    return tuple(getattr(value, name) for name in REWARD_VALUE_FIELDS)
+
+
+def apply_rewards(layout: str) -> None:
+    """Replace the weapons and the money of the reward, keeping the experience."""
+    global _original_reward
+
+    # Get everything that may be missing before changing the reward.
+    pools = get_reward_pools(layout)
+    playthrough = int(get_pc().GetCurrentPlaythrough())
+    currency_name, amount = CURRENCY_REWARDS[
+        min(playthrough, len(CURRENCY_REWARDS) - 1)
+    ]
+    currency = getattr(find_enum("ECurrencyType"), currency_name)
+    amount *= list(LAYOUT_VALUES).index(layout) + 1
+
+    reward = find_object("MissionDefinition", REPEATABLE_MISSION_PATH).Reward
+    if _original_reward is None:
+        _original_reward = {
+            "pools": list(reward.RewardItemPools),
+            "items": list(reward.RewardItems),
+            "currency": reward.CurrencyRewardType,
+            "amount": get_reward_value(reward.OtherCurrencyReward),
+            "money": get_reward_value(reward.CreditRewardMultiplier),
+        }
+
+    reward.RewardItemPools = pools
+    reward.RewardItems = []
+    reward.CurrencyRewardType = currency
+    set_reward_value(reward.OtherCurrencyReward, (float(amount), None, None, 1.0))
+    set_reward_value(reward.CreditRewardMultiplier, (0.0, None, None, 1.0))
+    log_reward(f"Rewards applied: {layout}; {amount} {currency_name}.")
+
+
+def restore_rewards() -> None:
+    global _original_reward
+
+    if _original_reward is None:
+        return
+    reward = find_object("MissionDefinition", REPEATABLE_MISSION_PATH).Reward
+    reward.RewardItemPools = _original_reward["pools"]
+    reward.RewardItems = _original_reward["items"]
+    reward.CurrencyRewardType = _original_reward["currency"]
+    set_reward_value(reward.OtherCurrencyReward, _original_reward["amount"])
+    set_reward_value(reward.CreditRewardMultiplier, _original_reward["money"])
+    _original_reward = None
+    log_reward("Original rewards restored.")
+
+
+def update_rewards(layout: str, has_rewards: bool | None = None) -> None:
+    """Apply the rewards of a layout, or the original ones if disabled or failed."""
+    if has_rewards is None:
+        has_rewards = option_progressive_rewards.value
+    error = None
+    try:
+        if has_rewards:
+            apply_rewards(layout)
+            return
+    except Exception as exc:  # noqa: BLE001
+        error = exc
+    try:
+        restore_rewards()
+    except Exception as exc:  # noqa: BLE001
+        logging.warning(f"[{MOD_NAME}] Reward restoration failed: {exc}")
+    if error is not None:
+        log_reward(f"Original rewards kept, update failed: {error}", is_error=True)
+
+
+# =====================================================
 # Interface functions
 # =====================================================
 def show_warning(message: str) -> None:
@@ -259,6 +487,13 @@ def on_mission_status_changed(
     status = int(params.NewMissionStatus)
     debug_log(f"Mission status: {mission}; {MISSION_STATUS_NAMES[status]}.")
     if status not in INACTIVE_MISSION_STATUSES:
+        # A reward that was never received may have delayed the one of this run.
+        if (
+            _mission_in_progress is None
+            and mission == REPEATABLE_MISSION_PATH
+            and _applied_layout is not None
+        ):
+            update_rewards(_applied_layout)
         _mission_in_progress = mission
         return
 
@@ -285,11 +520,28 @@ def on_mission_status_changed(
     update_layout(option_layout.value)
 
 
+@hook("WillowGame.WillowPlayerController:MissionRewardsReceived", Type.POST)
+def on_mission_rewards_received(
+    caller: UObject,
+    params: WrappedStruct,
+    _ret: object,
+    _func: BoundFunction,
+) -> None:
+    if params.Mission is None or caller != get_pc():
+        return
+    if params.Mission._path_name() == REPEATABLE_MISSION_PATH:
+        update_layout(option_layout.value)
+
+
 def on_enable() -> None:
     update_layout(option_layout.value)
 
 
 def on_disable() -> None:
+    try:
+        restore_rewards()
+    except Exception as exc:  # noqa: BLE001
+        logging.warning(f"[{MOD_NAME}] Reward restoration failed: {exc}")
     show_warning(
         "Digistruct Peak Layout Selector has been disabled. "
         "The original layout will be restored when you quit and re-enter the game session."
@@ -302,6 +554,15 @@ def on_disable() -> None:
 mod = build_mod(
     on_enable=on_enable,
     on_disable=on_disable,
-    options=[option_layout, option_progressive_progress, option_debug],
-    hooks=[on_session_or_save, on_mission_status_changed],
+    options=[
+        option_layout,
+        option_progressive_rewards,
+        option_progressive_progress,
+        option_debug,
+    ],
+    hooks=[
+        on_session_or_save,
+        on_mission_status_changed,
+        on_mission_rewards_received,
+    ],
 )
