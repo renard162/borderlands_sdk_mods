@@ -95,6 +95,9 @@ _applied_layout: str | None = None
 # Reward of the repeatable mission before being changed, if it is changed.
 _original_reward: dict[str, object] | None = None
 
+# True while a mission screen draws the reward icons of the repeatable mission.
+_is_drawing_reward = False
+
 # Pools created by the mod, as {source pool path: pool}.
 _custom_pools: dict[str, UObject] = {}
 
@@ -355,6 +358,11 @@ def get_pearl_pool() -> UObject:
         ]
         if not entries:
             raise RuntimeError("no pearlescent weapon is available")
+        # The mission screen shows the icon of the first weapon: use a pistol, as in
+        # the other pools. The order does not change the odds.
+        entries.sort(
+            key=lambda entry: ".Pistol." not in entry.InvBalanceDefinition._path_name()
+        )
         _custom_pools[PEARL_POOL_PATH] = create_pool(entries)
     return _custom_pools[PEARL_POOL_PATH]
 
@@ -447,6 +455,15 @@ def update_rewards(layout: str, has_rewards: bool | None = None) -> None:
 # =====================================================
 # Interface functions
 # =====================================================
+def show_pearl_icon(icon: UObject, rarity: int) -> None:
+    """Draw a reward icon in cyan if the color of its rarity is transparent."""
+    game_globals = get_pc().GetWillowGlobals().GetGlobalsDefinition()
+    if game_globals.GetRarityColorForLevel(rarity).A > 0:
+        return
+    cyan = make_struct("LinearColor", R=0.0, G=1.0, B=1.0, A=1.0)
+    icon.SetColorTransform(make_struct("ASColorTransform", Multiply=cyan))
+
+
 def show_warning(message: str) -> None:
     """Display a native dialog; fall back to the SDK log if no UI is available."""
     try:
@@ -533,6 +550,38 @@ def on_mission_rewards_received(
         update_layout(option_layout.value)
 
 
+@hook("WillowGame.QuestAcceptGFxMovie:SetRewardCard")
+@hook("WillowGame.StatusMenuExGFxMovie:SetRewardCard")
+def on_reward_card_start(
+    _caller: UObject,
+    params: WrappedStruct,
+    _ret: object,
+    _func: BoundFunction,
+) -> None:
+    global _is_drawing_reward
+
+    mission = params.MissionDef
+    _is_drawing_reward = (
+        mission is not None and mission._path_name() == REPEATABLE_MISSION_PATH
+    )
+
+
+@hook("WillowGame.QuestAcceptGFxMovie:SetInnerReward", Type.POST)
+@hook("WillowGame.StatusMenuExGFxMovie:SetInnerReward", Type.POST)
+def on_reward_icon_drawn(
+    _caller: UObject,
+    params: WrappedStruct,
+    _ret: object,
+    _func: BoundFunction,
+) -> None:
+    if not _is_drawing_reward or params.InnerRewardClip is None:
+        return
+    try:
+        show_pearl_icon(params.InnerRewardClip, int(params.Presentation.Rarity))
+    except Exception as exc:  # noqa: BLE001
+        log_reward(f"Reward icon not changed: {exc}", is_error=True)
+
+
 def on_enable() -> None:
     update_layout(option_layout.value)
 
@@ -564,5 +613,7 @@ mod = build_mod(
         on_session_or_save,
         on_mission_status_changed,
         on_mission_rewards_received,
+        on_reward_card_start,
+        on_reward_icon_drawn,
     ],
 )
