@@ -50,6 +50,8 @@ LAYOUT_VALUES = {
 }
 
 PURPLE_POOL_PATH = "GD_Itempools.WeaponPools.Pool_Weapons_All_05_VeryRare"
+# Replaces the purple pool in TVHM and UVHM.
+GEMSTONE_POOL_PATH = "GD_Aster_ItemPools.WeaponPools.Pool_Weapons_04_Gemstone"
 ETECH_POOL_PATH = "GD_Itempools.WeaponPools.Pool_Weapons_All_05_VeryRare_Alien"
 # This pool also drops pearlescent weapons, so it is only used as a template.
 LEGENDARY_POOL_PATH = "GD_Itempools.WeaponPools.Pool_Weapons_All_06_Legendary"
@@ -370,8 +372,10 @@ def get_pearl_pool() -> UObject:
 def get_reward_pools(layout: str) -> list[UObject]:
     """Return one pool per reward choice; the game rolls each entry separately."""
     if "(Short)" in layout:
+        is_normal_mode = int(get_pc().GetCurrentPlaythrough()) == 0
+        first_path = PURPLE_POOL_PATH if is_normal_mode else GEMSTONE_POOL_PATH
         return [
-            find_object("ItemPoolDefinition", PURPLE_POOL_PATH),
+            find_object("ItemPoolDefinition", first_path),
             find_object("ItemPoolDefinition", ETECH_POOL_PATH),
         ]
     pool = get_legendary_pool() if "(Partial)" in layout else get_pearl_pool()
