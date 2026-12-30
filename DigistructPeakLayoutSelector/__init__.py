@@ -73,7 +73,7 @@ PEARL_POOL_PATH = (
 CURRENCY_REWARDS = (
     ("CURRENCY_Eridium", 8),
     ("CURRENCY_Eridium", 16),
-    ("CURRENCY_SeraphCrystals", 2),
+    ("CURRENCY_SeraphCrystals", 3),
 )
 REWARD_VALUE_FIELDS = (
     "BaseValueConstant",

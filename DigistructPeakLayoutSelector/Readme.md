@@ -9,9 +9,9 @@ Selects the course used by Digistruct Peak independently of the actual OP level.
 
 | Course | Choose one of two weapons | Normal | True Vault Hunter | Ultimate Vault Hunter |
 |---|---|---|---|---|
-| OP 0 to OP 2 | Purple (Normal) or gemstone (other modes), or E-tech | 8 to 24 Eridium | 16 to 48 Eridium | 2 to 6 Seraph Crystals |
-| OP 3 and OP 4 | Two legendaries | 32 to 40 Eridium | 64 to 80 Eridium | 8 to 10 Seraph Crystals |
-| OP 5 to OP 8–10 | Two pearlescents | 48 to 72 Eridium | 96 to 144 Eridium | 12 to 18 Seraph Crystals |
+| OP 0 to OP 2 | Purple (Normal) or gemstone (other modes), or E-tech | 8 to 24 Eridium | 16 to 48 Eridium | 3 to 9 Seraph Crystals |
+| OP 3 and OP 4 | Two legendaries | 32 to 40 Eridium | 64 to 80 Eridium | 12 to 15 Seraph Crystals |
+| OP 5 to OP 8–10 | Two pearlescents | 48 to 72 Eridium | 96 to 144 Eridium | 18 to 27 Seraph Crystals |
 
 The first Digistruct Peak mission keeps its original reward. Disable the option to restore the original reward of the repeatable mission.
 
