@@ -22,6 +22,9 @@ if ! command -v zip >/dev/null 2>&1; then
     exit 1
 fi
 
+# Remove Ruff caches so they are not packaged with the mod.
+find "$MOD_NAME" -type d -name .ruff_cache -prune -exec rm -rf -- {} +
+
 # Build in a temporary directory on the destination filesystem.
 tmp_dir="$(mktemp -d -- "$BL_SDK_DIR/.build.XXXXXXXX")"
 trap 'rm -rf -- "$tmp_dir"' EXIT
