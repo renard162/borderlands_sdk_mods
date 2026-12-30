@@ -4,7 +4,7 @@ version = "1.1.0"
 authors = [{ name = "renard162" }, { name = "ZetaDaemon" }]
 description = """\
 Reroll mission rewards at the cost of Eridium and vending machines at the cost of Torgue Tokens.
-In The Pre-Sequel, both rerolls cost Moonstones.
+Compatible with Borderlands 2 and The Pre-Sequel. In The Pre-Sequel, both rerolls cost Moonstones.
 Missions with two reward choices keep both choices after a reroll.
 Each reroll can be disabled and has a configurable cost.
 Based on Reward Reroller by ZetaDaemon.
