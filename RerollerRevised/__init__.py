@@ -3,6 +3,7 @@ from dataclasses import dataclass, field
 from mods_base import (
     BoolOption,
     EInputEvent,
+    Game,
     NestedOption,
     SliderOption,
     build_mod,
@@ -16,10 +17,15 @@ from unrealsdk.unreal import BoundFunction, UObject, WrappedStruct
 # Constants and global variables
 # =====================================================
 MOD_NAME = "Reroller Revised"
+IS_TPS = Game.get_current() is Game.TPS
 CURRENCY_ERIDIUM = 1
 # The game names this currency CURRENCY_Reserved_B.
 CURRENCY_TORGUE_TOKENS = 4
+# The Pre-Sequel reuses the Eridium slot for Moonstones.
+CURRENCY_MOONSTONES = CURRENCY_ERIDIUM
 GAMEPAD_REROLL_KEY = "XboxTypeS_Y"
+# In The Pre-Sequel, Y already sells all non-favorite items in vending machines.
+GAMEPAD_VENDING_REROLL_KEY = "XboxTypeS_Back" if IS_TPS else GAMEPAD_REROLL_KEY
 LATENT_REWARD_MOVIE_CLASS = "LatentRewardGFxMovie"
 VENDING_MACHINE_MOVIE_CLASS = "VendingMachineExGFxMovie"
 # The black market uses its own class and has no random stock to reroll.
@@ -39,11 +45,17 @@ class Reroller:
     currency_name: str
     currency_symbol: str
     default_cost: int
+    gamepad_key: str
     option_enable: BoolOption = field(init=False)
     option_cost: SliderOption = field(init=False)
     option_menu: NestedOption = field(init=False)
 
     def __post_init__(self) -> None:
+        if IS_TPS:
+            self.currency = CURRENCY_MOONSTONES
+            self.currency_name = "Moonstones"
+            self.currency_symbol = "M"
+
         self.option_enable = BoolOption(
             identifier="Enable",
             value=True,
@@ -81,7 +93,7 @@ class Reroller:
 
     def get_tooltip(self, pc: UObject) -> str:
         if pc.PlayerInput.bUsingGamepad:
-            key = "(Y)"
+            key = f"({self.gamepad_key.removeprefix('XboxTypeS_')})"
         else:
             key = f"[{get_keyboard_reroll_key(pc)}]"
         cost = f"{int(self.option_cost.value)}{self.currency_symbol}"
@@ -96,6 +108,7 @@ reward_reroller = Reroller(
     currency_name="Eridium",
     currency_symbol="E",
     default_cost=4,
+    gamepad_key=GAMEPAD_REROLL_KEY,
 )
 
 vending_reroller = Reroller(
@@ -105,6 +118,7 @@ vending_reroller = Reroller(
     currency_name="Torgue Tokens",
     currency_symbol="TT",
     default_cost=1,
+    gamepad_key=GAMEPAD_VENDING_REROLL_KEY,
 )
 
 
@@ -115,8 +129,8 @@ def get_keyboard_reroll_key(pc: UObject) -> str:
     return str(pc.PlayerInput.GetKeyForAction("UseSecondary", True))
 
 
-def is_reroll_key(pc: UObject, key: str) -> bool:
-    if pc.PlayerInput.bUsingGamepad and key == GAMEPAD_REROLL_KEY:
+def is_reroll_key(pc: UObject, key: str, gamepad_key: str) -> bool:
+    if pc.PlayerInput.bUsingGamepad and key == gamepad_key:
         return True
     return key == get_keyboard_reroll_key(pc)
 
@@ -224,7 +238,7 @@ def on_reward_input(
 ) -> tuple[type[Block], bool] | None:
     if not reward_reroller.is_enabled() or params.uevent != EInputEvent.IE_Pressed:
         return None
-    if not is_reroll_key(caller.WPCOwner, params.ukey):
+    if not is_reroll_key(caller.WPCOwner, params.ukey, reward_reroller.gamepad_key):
         return None
 
     # Missions without item rewards have nothing to reroll.
@@ -298,7 +312,7 @@ def on_vending_machine_input(
 ) -> tuple[type[Block], bool] | None:
     if params.uevent != EInputEvent.IE_Pressed:
         return None
-    if not is_reroll_key(caller.WPCOwner, params.ukey):
+    if not is_reroll_key(caller.WPCOwner, params.ukey, vending_reroller.gamepad_key):
         return None
     # The game ignores input while the screen is still opening or closing.
     if caller.bCanAcceptInput == 0 or caller.TwoPanelInterface is None:
