@@ -9,9 +9,9 @@ Selects the course used by Digistruct Peak independently of the actual OP level.
 
 | Course | Choose one of two weapons | Normal | True Vault Hunter | Ultimate Vault Hunter |
 |---|---|---|---|---|
-| OP 0 to OP 2 | Purple (Normal) or gemstone (other modes), or E-tech | 8 to 24 Eridium | 16 to 48 Eridium | 3 to 9 Seraph Crystals |
-| OP 3 and OP 4 | Two legendaries | 32 to 40 Eridium | 64 to 80 Eridium | 12 to 15 Seraph Crystals |
-| OP 5 to OP 8–10 | Two pearlescents | 48 to 72 Eridium | 96 to 144 Eridium | 18 to 27 Seraph Crystals |
+| OP 0 to OP 2 | Purple, gemstone (except in Normal) or E-tech | 2 to 18 Eridium | 4 to 36 Eridium | 1 to 9 Seraph Crystals |
+| OP 3 and OP 4 | Two legendaries | 32 to 50 Eridium | 64 to 100 Eridium | 16 to 25 Seraph Crystals |
+| OP 5 to OP 8–10 | Two pearlescents | 72 to 162 Eridium | 144 to 324 Eridium | 36 to 81 Seraph Crystals |
 
 The first Digistruct Peak mission keeps its original reward. Disable the option to restore the original reward of the repeatable mission.
 
@@ -25,6 +25,8 @@ The mod does not directly modify enemy scaling, equipment levels or OP unlock lo
 
 # Changelog
 
+- 1.2.1:
+    - Fixed reward progression
 - 1.2.0:
     - Added the Progressive Rewards option, enabled by default, which improves the reward of the repeatable mission on higher courses
     - Gemstone weapons replace the purple ones in True and Ultimate Vault Hunter modes

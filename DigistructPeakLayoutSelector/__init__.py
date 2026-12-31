@@ -50,9 +50,23 @@ LAYOUT_VALUES = {
 }
 
 PURPLE_POOL_PATH = "GD_Itempools.WeaponPools.Pool_Weapons_All_05_VeryRare"
-# Replaces the purple pool in TVHM and UVHM.
 GEMSTONE_POOL_PATH = "GD_Aster_ItemPools.WeaponPools.Pool_Weapons_04_Gemstone"
 ETECH_POOL_PATH = "GD_Itempools.WeaponPools.Pool_Weapons_All_05_VeryRare_Alien"
+# Weapon choices of each short layout: NVHM first, then TVHM and UVHM.
+SHORT_POOL_PATHS = {
+    "OP 0 (Short)": (
+        (PURPLE_POOL_PATH, PURPLE_POOL_PATH),
+        (PURPLE_POOL_PATH, GEMSTONE_POOL_PATH),
+    ),
+    "OP 1 (Short)": (
+        (PURPLE_POOL_PATH, ETECH_POOL_PATH),
+        (GEMSTONE_POOL_PATH, ETECH_POOL_PATH),
+    ),
+    "OP 2 (Short)": (
+        (ETECH_POOL_PATH, ETECH_POOL_PATH),
+        (ETECH_POOL_PATH, ETECH_POOL_PATH),
+    ),
+}
 # This pool also drops pearlescent weapons, so it is only used as a template.
 LEGENDARY_POOL_PATH = "GD_Itempools.WeaponPools.Pool_Weapons_All_06_Legendary"
 # Legendary weapons only, with the weights of the pool above.
@@ -69,11 +83,11 @@ PEARL_POOL_PATH = (
     "GD_Lobelia_Itempools.WeaponPools.Pool_Lobelia_Pearlescent_Weapons_All"
 )
 
-# Currency and amount per layout of each playthrough; the last one is UVHM.
+# Currency and base amount of each playthrough; the last one is UVHM.
 CURRENCY_REWARDS = (
-    ("CURRENCY_Eridium", 8),
-    ("CURRENCY_Eridium", 16),
-    ("CURRENCY_SeraphCrystals", 3),
+    ("CURRENCY_Eridium", 2),
+    ("CURRENCY_Eridium", 4),
+    ("CURRENCY_SeraphCrystals", 1),
 )
 REWARD_VALUE_FIELDS = (
     "BaseValueConstant",
@@ -371,13 +385,10 @@ def get_pearl_pool() -> UObject:
 
 def get_reward_pools(layout: str) -> list[UObject]:
     """Return one pool per reward choice; the game rolls each entry separately."""
-    if "(Short)" in layout:
+    if layout in SHORT_POOL_PATHS:
         is_normal_mode = int(get_pc().GetCurrentPlaythrough()) == 0
-        first_path = PURPLE_POOL_PATH if is_normal_mode else GEMSTONE_POOL_PATH
-        return [
-            find_object("ItemPoolDefinition", first_path),
-            find_object("ItemPoolDefinition", ETECH_POOL_PATH),
-        ]
+        paths = SHORT_POOL_PATHS[layout][0 if is_normal_mode else 1]
+        return [find_object("ItemPoolDefinition", path) for path in paths]
     pool = get_legendary_pool() if "(Partial)" in layout else get_pearl_pool()
     return [pool, pool]
 
@@ -402,7 +413,7 @@ def apply_rewards(layout: str) -> None:
         min(playthrough, len(CURRENCY_REWARDS) - 1)
     ]
     currency = getattr(find_enum("ECurrencyType"), currency_name)
-    amount *= list(LAYOUT_VALUES).index(layout) + 1
+    amount *= (list(LAYOUT_VALUES).index(layout) + 1) ** 2
 
     reward = find_object("MissionDefinition", REPEATABLE_MISSION_PATH).Reward
     if _original_reward is None:
