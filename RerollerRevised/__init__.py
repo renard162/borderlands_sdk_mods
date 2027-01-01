@@ -30,6 +30,8 @@ LATENT_REWARD_MOVIE_CLASS = "LatentRewardGFxMovie"
 VENDING_MACHINE_MOVIE_CLASS = "VendingMachineExGFxMovie"
 # The black market uses its own class and has no random stock to reroll.
 VENDING_MACHINE_CLASS = "WillowVendingMachine"
+MIN_COST = 1
+CHEAT_MODE_MIN_COST = 0
 
 
 # =====================================================
@@ -65,7 +67,7 @@ class Reroller:
             identifier="Cost",
             display_name=f"Cost ({self.currency_name})",
             value=self.default_cost,
-            min_value=1,
+            min_value=MIN_COST,
             max_value=50,
             step=1,
             is_integer=True,
@@ -80,23 +82,30 @@ class Reroller:
     def is_enabled(self) -> bool:
         return self.option_enable.value
 
+    def set_min_cost(self, min_cost: int) -> None:
+        self.option_cost.min_value = min_cost
+        # Keep the slider within its limits after leaving the cheat mode.
+        self.option_cost.value = max(self.option_cost.value, min_cost)
+
+    def get_cost(self) -> int:
+        # The saved value may be out of range, such as in an edited settings file.
+        return int(max(self.option_cost.min_value, self.option_cost.value))
+
     def get_balance(self, pc: UObject) -> int:
         return pc.PlayerReplicationInfo.GetCurrencyOnHand(self.currency)
 
     def can_afford(self, pc: UObject) -> bool:
-        return self.get_balance(pc) >= int(self.option_cost.value)
+        return self.get_balance(pc) >= self.get_cost()
 
     def charge(self, pc: UObject) -> None:
-        pc.PlayerReplicationInfo.AddCurrencyOnHand(
-            self.currency, -int(self.option_cost.value)
-        )
+        pc.PlayerReplicationInfo.AddCurrencyOnHand(self.currency, -self.get_cost())
 
     def get_tooltip(self, pc: UObject) -> str:
         if pc.PlayerInput.bUsingGamepad:
             key = f"({self.gamepad_key.removeprefix('XboxTypeS_')})"
         else:
             key = f"[{get_keyboard_reroll_key(pc)}]"
-        cost = f"{int(self.option_cost.value)}{self.currency_symbol}"
+        cost = f"{self.get_cost()}{self.currency_symbol}"
         balance = f"{self.get_balance(pc)}{self.currency_symbol}"
         return f"{key} Reroll ({cost} / {balance})"
 
@@ -119,6 +128,24 @@ vending_reroller = Reroller(
     currency_symbol="TT",
     default_cost=1,
     gamepad_key=GAMEPAD_VENDING_REROLL_KEY,
+)
+
+
+def update_min_costs(_option: BoolOption, is_cheat_mode: bool) -> None:
+    # The submenus read the slider limits each time they are opened.
+    min_cost = CHEAT_MODE_MIN_COST if is_cheat_mode else MIN_COST
+    reward_reroller.set_min_cost(min_cost)
+    vending_reroller.set_min_cost(min_cost)
+
+
+option_cheat_mode = BoolOption(
+    identifier="Cheat Mode",
+    value=False,
+    description=(
+        "Allows setting the reroll costs to 0."
+        " Free rerolls remove the intended balance of the mod."
+    ),
+    on_change_anytime=update_min_costs,
 )
 
 
@@ -348,7 +375,11 @@ def on_set_vending_machine_tooltips(
 # Mod register
 # =====================================================
 mod = build_mod(
-    options=[reward_reroller.option_menu, vending_reroller.option_menu],
+    options=[
+        option_cheat_mode,
+        reward_reroller.option_menu,
+        vending_reroller.option_menu,
+    ],
     hooks=[
         on_reward_input,
         on_set_tooltips,

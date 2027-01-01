@@ -16,6 +16,8 @@ The same key works while a vending machine is open, except on a gamepad in The P
 
 ## Options
 
+- **Cheat Mode**: allows setting the costs below to 0, for free rerolls. This removes the intended balance of the mod. Disabled by default. Disabling it raises any cost of 0 back to 1.
+
 The **Reward reroller** and **Vending reroller** submenus have the same options, each for its own feature:
 
 - **Enable**: allows the reroll. Enabled by default.
@@ -31,6 +33,8 @@ All credit for this mod goes to ZetaDaemon, the author of the original [Reward R
 
 # Changelog
 
+- 1.2.0:
+    - Added the Cheat Mode option, disabled by default, which allows setting the reroll costs to 0
 - 1.1.0:
     - Added support for Borderlands: The Pre-Sequel, where both rerolls cost Moonstones
     - In The Pre-Sequel, the gamepad button to reroll vending machines is Back, since Y already sells non-favorite items
